@@ -1,6 +1,6 @@
 {
   "id": "tamarillo",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "entryAssembly": "Tamarillo.Module.dll",
   "entryType": "Tamarillo.TamarilloModule",
   "sdkVersion": 1,
@@ -8,6 +8,12 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.7.1",
+      "notes": [
+        "The completion notice and the corner check now leave after 2 seconds, even with the pointer over them. Failures still wait while hovered so the error can be read."
+      ]
+    },
     {
       "version": "0.7.0",
       "notes": [

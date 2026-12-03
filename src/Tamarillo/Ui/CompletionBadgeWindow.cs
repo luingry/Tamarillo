@@ -16,7 +16,7 @@ namespace Tamarillo.Ui
 {
     /// <summary>
     /// A minimized job finished: a green check pops in the bottom-right corner of the screen, just above the
-    /// taskbar, with a short chime, and leaves after <c>Badge.Visible</c>. Clicking it opens the output.
+    /// taskbar, with a short chime, and leaves after <c>Badge.Visible</c>, even under the pointer. Clicking it opens the output.
     /// One window, reused; a new completion restarts its timer.
     /// </summary>
     internal sealed class CompletionBadgeWindow : Window
@@ -63,8 +63,6 @@ namespace Tamarillo.Ui
 
             _timer = new DispatcherTimer { Interval = Theme.Get<Duration>("Badge.Visible").TimeSpan };
             _timer.Tick += (s, e) => Out();
-            MouseEnter += (s, e) => _timer.Stop();
-            MouseLeave += (s, e) => _timer.Start();
 
             _hwnd = new WindowInteropHelper(this).EnsureHandle();
             NativeMethods.MakeToolWindow(_hwnd);

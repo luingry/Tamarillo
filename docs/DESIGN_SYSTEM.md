@@ -20,7 +20,7 @@ Sources: `src/Tamarillo/Theme/` — `Tokens.xaml` (merges the host tokens), `Ico
 | Radial geometry | `Radial.Hub 50` · `Radial.Inner 58` · `Radial.Outer 138` · `Radial.SubInner 146` · `Radial.SubOuter 198` · `Radial.ThirdInner 206` · `Radial.ThirdOuter 256` · `Radial.Gap 4` · `Radial.Corner 9` · `Radial.SubItemAngle 30` / `Radial.ThirdItemAngle 24` (max; long lists tighten to fit 210°) · `Radial.Margin 28` · `Radial.IconSize 22` · `Radial.SubIconSize 18` |
 | Motion | `Motion.Wheel.In 260ms` (with `Ease.Pop`) · `Motion.Wheel.Stagger 16ms` · `Motion.Wheel.Out 140ms` (`Ease.In`) · `Motion.Highlight 160ms` · `Motion.SubRing.In 220ms` · `Motion.Overlay.In 320ms` · `Motion.Overlay.Out 180ms` · `Motion.Check 420ms` |
 | Easing | `Ease.Pop` (BackEase out, amplitude 0.32: one small overshoot) · `Ease.In` |
-| Progress ring | `Ring.Size 63` (75% over the old 36 px disc) · `Ring.Stroke 4.5` · `Ring.Icon 20` · `Ring.Button 22` / `Ring.ButtonIcon 11` · `Ring.Margin 18` · `Ring.PillWidth 280` · `Ring.AutoDismiss 4s` / `.Failed 10s` / `.Instant 1.8s` · `Badge.Size 40` · `Badge.Visible 3s` |
+| Progress ring | `Ring.Size 63` (75% over the old 36 px disc) · `Ring.Stroke 4.5` · `Ring.Icon 20` · `Ring.Button 22` / `Ring.ButtonIcon 11` · `Ring.Margin 18` · `Ring.PillWidth 280` · `Ring.AutoDismiss 2s` / `.Failed 10s` / `.Instant 1.8s` (only a failure pauses on hover) · `Badge.Size 40` · `Badge.Visible 2s` (ignores hover) |
 | Trim editor | `Trim.Width 600` · `Trim.PreviewHeight 300` · `Trim.StripHeight 56` · `Trim.Handle 12` · `Trim.FrameCount 10` · `Trim.PlusSize 26` · `Brush.Trim.Dim` (what will be cut) |
 | Icons | `Icon.Stroke 1.8` |
 

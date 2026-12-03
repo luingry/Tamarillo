@@ -71,13 +71,13 @@
     <!-- Room around the ring for its shadow and buttons, and the widest result pill under it. -->
     <sys:Double x:Key="Ring.Margin">18</sys:Double>
     <sys:Double x:Key="Ring.PillWidth">280</sys:Double>
-    <!-- Finished rings leave by themselves after this (paused while the pointer is on them). -->
-    <Duration x:Key="Ring.AutoDismiss">0:0:4</Duration>
+    <!-- Finished rings leave by themselves after this; only a failure pauses while the pointer is on it. -->
+    <Duration x:Key="Ring.AutoDismiss">0:0:2</Duration>
     <Duration x:Key="Ring.AutoDismiss.Failed">0:0:10</Duration>
     <Duration x:Key="Ring.AutoDismiss.Instant">0:0:1.8</Duration>
     <!-- Minimized job finished: green check in the screen corner above the taskbar. -->
     <sys:Double x:Key="Badge.Size">40</sys:Double>
-    <Duration x:Key="Badge.Visible">0:0:3</Duration>
+    <Duration x:Key="Badge.Visible">0:0:2</Duration>
 
     <!-- ═══ Trim editor ═══ -->
     <sys:Double x:Key="Trim.Width">600</sys:Double>

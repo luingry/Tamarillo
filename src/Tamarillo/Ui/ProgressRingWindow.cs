@@ -49,6 +49,7 @@ namespace Tamarillo.Ui
         private readonly Button _detailLink;
         private readonly TextBlock _detailText;
         private readonly DispatcherTimer _autoDismiss;
+        private bool _holdOnHover;
         private bool _spinning;
         private bool _leaving;
         private bool _finishedShown;
@@ -190,13 +191,16 @@ namespace Tamarillo.Ui
             _autoDismiss.Tick += (s, e) => Leave();
             MouseEnter += (s, e) =>
             {
-                _autoDismiss.Stop();
+                if (_holdOnHover)
+                {
+                    _autoDismiss.Stop();
+                }
                 FadeButtons(1);
             };
             MouseLeave += (s, e) =>
             {
                 FadeButtons(0);
-                if (IsFinished && !_leaving)
+                if (IsFinished && !_leaving && _holdOnHover)
                 {
                     _autoDismiss.Start();
                 }
@@ -453,7 +457,9 @@ namespace Tamarillo.Ui
             // Real time, not a motion token: reading time stays when Windows animations are off.
             string dismiss = !done ? "Ring.AutoDismiss.Failed" : Job.Node.Operation.IsInstant ? "Ring.AutoDismiss.Instant" : "Ring.AutoDismiss";
             _autoDismiss.Interval = Theme.Get<Duration>(dismiss).TimeSpan;
-            if (!IsMouseOver)
+            // A success leaves on time even under the pointer; only a failure waits while hovered, to be read.
+            _holdOnHover = !done;
+            if (done || !IsMouseOver)
             {
                 _autoDismiss.Start();
             }

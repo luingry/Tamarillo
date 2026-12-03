@@ -313,6 +313,213 @@ namespace Tamarillo.DevHost
             }
         }
 
+        /// <summary>
+        /// Trim playback check on a heavy clip (1080p, long GOP, or <paramref name="video"/>): drag the end handle in
+        /// like a person would, press Play, and report where the player went and how long the drag's moves took.
+        /// </summary>
+        public static int TrimCheck(TamarilloModule module, string video)
+        {
+            TamarilloController controller = module.Controller;
+            var detect = controller.RedetectAsync();
+            while (!detect.IsCompleted)
+            {
+                Pump(TimeSpan.FromMilliseconds(50));
+            }
+            if (!controller.Capabilities.HasFfmpeg)
+            {
+                Console.WriteLine("Trim check: no ffmpeg");
+                return 1;
+            }
+            if (string.IsNullOrEmpty(video))
+            {
+                string samples = Path.Combine(Path.GetTempPath(), "tamarillo-snapshot-samples");
+                Directory.CreateDirectory(samples);
+                video = Path.Combine(samples, "heavy.mp4");
+                if (!File.Exists(video))
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(controller.Capabilities.Ffmpeg,
+                        $"-hide_banner -nostdin -y -f lavfi -i testsrc2=size=1920x1080:rate=30:duration=30 -f lavfi -i sine=frequency=440:duration=30 -shortest -c:v libx264 -preset veryfast -g 300 -pix_fmt yuv420p -c:a aac \"{video}\"")
+                    { UseShellExecute = false, CreateNoWindow = true }).WaitForExit();
+                }
+            }
+            var screen = new NativeMethods.POINT { X = (int)(SystemParameters.PrimaryScreenWidth / 2), Y = (int)(SystemParameters.PrimaryScreenHeight / 2) };
+            var trim = new TrimWindow(video, controller.Capabilities.Ffmpeg);
+            trim.ShowNear(screen);
+            WaitReady(trim);
+            double d = trim.Duration;
+            Console.WriteLine($"Trim check: {video} duration={d:0.00}");
+
+            // Drag the end handle from the end to 40% and the start handle to 20%, 60 moves each, ~16 ms apart.
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            double worst = 0;
+            for (int i = 0; i <= 60; i++)
+            {
+                var step = System.Diagnostics.Stopwatch.StartNew();
+                trim.DragHandleForTest(true, d - (d * 0.6) * i / 60);
+                Pump(TimeSpan.FromMilliseconds(16));
+                worst = Math.Max(worst, step.Elapsed.TotalMilliseconds);
+            }
+            for (int i = 0; i <= 60; i++)
+            {
+                var step = System.Diagnostics.Stopwatch.StartNew();
+                trim.DragHandleForTest(false, d * 0.2 * i / 60);
+                Pump(TimeSpan.FromMilliseconds(16));
+                worst = Math.Max(worst, step.Elapsed.TotalMilliseconds);
+            }
+            trim.DragHandleForTest(null, 0);
+            Console.WriteLine($"Drag: 122 moves in {watch.ElapsedMilliseconds} ms, slowest move {worst:0} ms (ideal ~16); ranges={string.Join(", ", trim.Ranges)}");
+            Pump(TimeSpan.FromMilliseconds(500));
+
+            Engines.TimeRange kept = trim.Ranges[0];
+            trim.TogglePlay();
+            var positions = new List<double>();
+            var frames = new List<long>();
+            for (int i = 0; i < 100; i++)
+            {
+                Pump(TimeSpan.FromMilliseconds(100));
+                positions.Add(trim.PlayerSeconds);
+                if (i % 5 == 0)
+                {
+                    frames.Add(PictureHash(trim.Stage));
+                }
+            }
+            trim.TogglePlay();
+            Console.WriteLine($"Picture: {frames.Distinct().Count()} distinct of {frames.Count} samples");
+            int outside = positions.Skip(5).Count(t => t < kept.Start - 0.1 || t > kept.End + 0.15);
+            int wraps = positions.Zip(positions.Skip(1), (a, b) => b < a - 1 ? 1 : 0).Sum();
+            double advanced = positions.Zip(positions.Skip(1), (a, b) => b > a ? b - a : 0).Sum();
+            Console.WriteLine($"Play: {wraps} wraps, {outside} samples outside, {advanced:0.0} s played in 10 s; " + string.Join(" ", positions.Select(t => t.ToString("0.0"))));
+            trim.Close();
+
+            // The same with the real mouse (SendInput): drag the end handle in, then click Play.
+            var mouse = new TrimWindow(video, controller.Capabilities.Ffmpeg);
+            mouse.ShowNear(screen);
+            WaitReady(mouse);
+            mouse.Activate();
+            Point right = mouse.StripPointForTest(mouse.Duration - 0.05);
+            Point target = mouse.StripPointForTest(mouse.Duration * 0.4);
+            MouseTo(right);
+            Pump(TimeSpan.FromMilliseconds(150));
+            MouseButton(true);
+            for (int i = 1; i <= 30; i++)
+            {
+                MouseTo(new Point(right.X + (target.X - right.X) * i / 30, right.Y));
+                Pump(TimeSpan.FromMilliseconds(16));
+            }
+            MouseButton(false);
+            Pump(TimeSpan.FromMilliseconds(400));
+            Console.WriteLine($"Mouse drag: ranges={string.Join(", ", mouse.Ranges)}");
+            {
+                var under = new System.Text.StringBuilder(256);
+                IntPtr hit = WindowFromPoint(new NativeMethods.POINT { X = (int)right.X, Y = (int)right.Y });
+                GetWindowText(hit, under, 256);
+                Console.WriteLine($"  under the strip: hwnd {hit} '{under}', editor hwnd {new System.Windows.Interop.WindowInteropHelper(mouse).Handle}, foreground {GetForegroundWindow()}");
+            }
+            foreach (string name in new[] { "play", "remove" })
+            {
+                Point button = mouse.ButtonPointForTest(name);
+                Console.WriteLine($"  {name} button at {button}");
+            }
+            MouseTo(mouse.ButtonPointForTest("play"));
+            Pump(TimeSpan.FromMilliseconds(200));
+            MouseButton(true);
+            Pump(TimeSpan.FromMilliseconds(60));
+            MouseButton(false);
+            var seen = new List<double>();
+            for (int i = 0; i < 40; i++)
+            {
+                Pump(TimeSpan.FromMilliseconds(100));
+                seen.Add(mouse.PlayerSeconds);
+            }
+            Console.WriteLine("Mouse play: " + string.Join(" ", seen.Select(t => t.ToString("0.0"))));
+            mouse.TogglePlay();
+
+            // Mute: starts muted; a click on the speaker turns the sound on.
+            Point speaker = mouse.ButtonPointForTest("mute");
+            bool before = mouse.IsMuted;
+            if (!double.IsNaN(speaker.X))
+            {
+                MouseTo(speaker);
+                Pump(TimeSpan.FromMilliseconds(150));
+                MouseButton(true);
+                Pump(TimeSpan.FromMilliseconds(60));
+                MouseButton(false);
+                Pump(TimeSpan.FromMilliseconds(150));
+            }
+            Console.WriteLine($"Mute: starts muted={before}, after click muted={mouse.IsMuted}, button {(double.IsNaN(speaker.X) ? "hidden" : "shown")}");
+
+            // Remove: two stretches; hover the first, go to its ×, click it.
+            mouse.SetRanges(new[] { new Engines.TimeRange(d * 0.1, d * 0.3), new Engines.TimeRange(d * 0.6, d * 0.8) });
+            Pump(TimeSpan.FromMilliseconds(100));
+            MouseTo(mouse.StripPointForTest(d * 0.2));
+            Pump(TimeSpan.FromMilliseconds(200));
+            Point cross = mouse.ButtonPointForTest("remove");
+            if (!double.IsNaN(cross.X))
+            {
+                Point from = mouse.StripPointForTest(d * 0.2);
+                for (int i = 1; i <= 10; i++)
+                {
+                    MouseTo(new Point(from.X + (cross.X - from.X) * i / 10, from.Y + (cross.Y - from.Y) * i / 10));
+                    Pump(TimeSpan.FromMilliseconds(20));
+                }
+                Pump(TimeSpan.FromMilliseconds(150));
+                MouseButton(true);
+                Pump(TimeSpan.FromMilliseconds(60));
+                MouseButton(false);
+                Pump(TimeSpan.FromMilliseconds(200));
+            }
+            Console.WriteLine($"Remove: × {(double.IsNaN(cross.X) ? "not shown" : "at " + cross)}; ranges now {string.Join(", ", mouse.Ranges)}");
+            Render(mouse, Path.Combine(Path.GetTempPath(), "tamarillo-trim-check.png"), Brushes.SlateGray);
+            mouse.Close();
+            return 0;
+        }
+
+        private static void WaitReady(TrimWindow trim)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            Pump(TimeSpan.FromMilliseconds(1500));
+            while (!trim.PlayerReady && watch.Elapsed < TimeSpan.FromSeconds(90))
+            {
+                Pump(TimeSpan.FromMilliseconds(100));
+            }
+            Pump(TimeSpan.FromMilliseconds(1000));
+            Console.WriteLine($"Player ready={trim.PlayerReady} after {watch.ElapsedMilliseconds - 1000} ms");
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool SetCursorPos(int x, int y);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr WindowFromPoint(NativeMethods.POINT point);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern int GetWindowText(IntPtr hwnd, System.Text.StringBuilder text, int max);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
+
+        private static void MouseTo(Point screenPoint) => SetCursorPos((int)Math.Round(screenPoint.X), (int)Math.Round(screenPoint.Y));
+
+        private static void MouseButton(bool down) => mouse_event(down ? 0x0002u : 0x0004u, 0, 0, 0, UIntPtr.Zero);
+
+        private static long PictureHash(FrameworkElement element)
+        {
+            var bitmap = new RenderTargetBitmap((int)Math.Max(1, element.ActualWidth), (int)Math.Max(1, element.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(element);
+            int stride = bitmap.PixelWidth * 4;
+            var pixels = new byte[stride * bitmap.PixelHeight];
+            bitmap.CopyPixels(pixels, stride, 0);
+            long hash = 17;
+            for (int i = 0; i < pixels.Length; i += 97)
+            {
+                hash = hash * 31 + pixels[i];
+            }
+            return hash;
+        }
+
         private static void Pump(TimeSpan duration)
         {
             var frame = new DispatcherFrame();

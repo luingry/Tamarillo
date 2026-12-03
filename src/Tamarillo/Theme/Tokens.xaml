@@ -86,6 +86,9 @@
     <sys:Double x:Key="Trim.Handle">12</sys:Double>
     <sys:Double x:Key="Trim.FrameCount">10</sys:Double>
     <sys:Double x:Key="Trim.PlusSize">26</sys:Double>
+    <!-- Space under the strip for each stretch's length label; the × that removes a stretch sits inside it. -->
+    <sys:Double x:Key="Trim.LabelGap">20</sys:Double>
+    <sys:Double x:Key="Trim.RemoveSize">20</sys:Double>
     <Color x:Key="Color.Trim.Dim">#B3000000</Color>
     <SolidColorBrush x:Key="Brush.Trim.Dim" Color="{StaticResource Color.Trim.Dim}" po:Freeze="True" />
 

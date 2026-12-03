@@ -86,3 +86,10 @@
 - Cause: Claude desktop is MSIX-packaged, so the processes it starts see a virtualized `%LOCALAPPDATA%` (writes land in `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Local\SwissTechKnife`). Every agent "install" and backup went to that stale copy, and the host started with `Start-Process` ran inside it. The real host data was untouched (it still had Tamarillo 0.4.0).
 - Evidence: a process started through WMI (`Win32_Process.Create`, outside the package) read the real `state.json`: all 8 modules at their latest versions.
 - Solution: stop the sandboxed host, start the real one through WMI (`Invoke-CimMethod Win32_Process Create`); it updated Tamarillo to the released version from the catalog by itself. To test a local build in the real host, do the swap from a WMI-started process, never from the agent shell.
+
+## 2026-12-03 — Trim preview: Play "does nothing" on phone videos (HEVC / 4K) after choosing a stretch
+
+- Symptom: with a stretch selected, Play left the preview frozen at the stretch's start (seconds, or for good); jumping between stretches froze again. H.264 1080p clips were fine.
+- Cause: Windows' player seeks HEVC/4K slowly (decodes from the last keyframe, often seconds away). Right after a seek `MediaElement.Position` still reports the old place, so the loop clock saw "outside the stretch" and seeked again on every 33 ms tick — each new seek restarting the slow one.
+- Solution: (1) after a jump the clock ignores readings until the player arrives (or 700 ms pass); (2) for anything but H.264 ≤1080p (and ≤20 min), the preview plays a light copy made by ffmpeg in the background (≤540p H.264, keyframe every 15 frames, upright), with ffmpeg frames meanwhile; (3) paused seeks while dragging are coalesced to one per 45 ms.
+- Check: `Tamarillo.DevHost.exe --trim-check [video]` drags with the real mouse, presses Play and prints where the player went.

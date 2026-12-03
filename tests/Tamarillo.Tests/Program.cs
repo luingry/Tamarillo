@@ -442,6 +442,15 @@ namespace Tamarillo.Tests
             Assert(merged.Count == 2 && merged[0].Start == 0 && merged[0].End == 2 && merged[1].Start == 5 && merged[1].End == 10, "sorted, merged, empty dropped");
             Throws<ArgumentException>(() => new VideoTrimOperation(new TimeRange[0]), "needs a range");
             Assert(TimeRange.FormatTime(65) == "1:05" && TimeRange.FormatTime(3723) == "1:02:03", "time labels");
+            Assert(Tamarillo.Ui.TrimWindow.FormatLength(4.24) == "4,2 s" && Tamarillo.Ui.TrimWindow.FormatLength(65) == "1:05", "stretch length labels");
+
+            MediaInfo h264 = MediaInfo.Parse("Duration: 00:00:30.00\n  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p, 1920x1080, 30 fps");
+            MediaInfo hevc = MediaInfo.Parse("Duration: 00:00:30.00\n  Stream #0:0[0x1](und): Video: hevc (Main) (hvc1 / 0x31637668), yuv420p, 1920x1080, 30 fps");
+            MediaInfo uhd = MediaInfo.Parse("Duration: 00:00:30.00\n  Stream #0:0: Video: h264 (High), yuv420p, 3840x2160, 30 fps");
+            MediaInfo longHevc = MediaInfo.Parse("Duration: 01:30:00.00\n  Stream #0:0: Video: hevc (Main), yuv420p, 1920x1080, 30 fps");
+            Assert(h264.VideoCodec == "h264" && hevc.VideoCodec == "hevc", "video codec from the banner");
+            Assert(!Tamarillo.Ui.TrimWindow.NeedsPreviewCopy(h264) && Tamarillo.Ui.TrimWindow.NeedsPreviewCopy(hevc) && Tamarillo.Ui.TrimWindow.NeedsPreviewCopy(uhd), "light preview copy for HEVC and 4K only");
+            Assert(!Tamarillo.Ui.TrimWindow.NeedsPreviewCopy(longHevc), "no preview copy for very long videos");
 
             System.Globalization.CultureInfo culture = Thread.CurrentThread.CurrentCulture;
             Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("pt-BR");

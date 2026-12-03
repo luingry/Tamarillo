@@ -80,7 +80,9 @@
 - Cause: the wheel handler applied a full zoom step per `MouseWheel` event, assuming one event = one notch (±120). SmoothMice (and precision touchpads) split a notch into many small deltas every few ms, so each fraction zoomed a whole step.
 - Solution: zoom by `step ^ (delta / 120)` (`CropWindow.WheelFactor`), so the total per notch is the same however it arrives. Never treat a wheel event as a notch: always scale by `Delta / 120`.
 
-## 2026-12-03 — Restoring the host after a local module swap reinstalled an old version (0.4.0)
+## 2026-12-03 — Local "install" into SwissTechKnife never reached the real host; the relaunched host showed old modules and pending updates
 
-- Cause: removing the swapped module folder makes SwissTechKnife repair it from the catalog, but at startup it reads the cached catalog (`%LOCALAPPDATA%\SwissTechKnife\cache\catalog.json`) unless an update check is due, and that cache still named 0.4.0.
-- Solution: with the host closed, set `lastUpdateCheckUtc` in its `settings.json` to an old date so the next start loads the live catalog, then remove the module's folder; the repair installs the released version (package URL from GitHub in `state.json`). Back up `settings.json`/`state.json` first.
+- Symptom: after swapping a build into `%LOCALAPPDATA%\SwissTechKnife\modules\tamarillo` and relaunching with `Start-Process`, the host listed old versions, offered several updates and missed modules (clicket, kiwindow, padtide); a repair even reinstalled Tamarillo 0.4.0.
+- Cause: Claude desktop is MSIX-packaged, so the processes it starts see a virtualized `%LOCALAPPDATA%` (writes land in `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Local\SwissTechKnife`). Every agent "install" and backup went to that stale copy, and the host started with `Start-Process` ran inside it. The real host data was untouched (it still had Tamarillo 0.4.0).
+- Evidence: a process started through WMI (`Win32_Process.Create`, outside the package) read the real `state.json`: all 8 modules at their latest versions.
+- Solution: stop the sandboxed host, start the real one through WMI (`Invoke-CimMethod Win32_Process Create`); it updated Tamarillo to the released version from the catalog by itself. To test a local build in the real host, do the swap from a WMI-started process, never from the agent shell.

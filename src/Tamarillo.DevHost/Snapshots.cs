@@ -120,6 +120,17 @@ namespace Tamarillo.DevHost
                 Console.WriteLine($"Real trim: duration={real.Duration:0.00} ranges={string.Join(", ", real.Ranges)}");
                 Render(real, Path.Combine(output, "trim-real.png"), desktop);
                 real.Close();
+
+                // Phone portrait: landscape frames + rotation tag. The preview must stand upright like the strip.
+                string phone = Path.Combine(samples, "phone.mp4");
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(controller.Capabilities.Ffmpeg,
+                    $"-hide_banner -nostdin -y -display_rotation 270 -i \"{clip}\" -c copy \"{phone}\"")
+                { UseShellExecute = false, CreateNoWindow = true }).WaitForExit();
+                var portrait = new TrimWindow(phone, controller.Capabilities.Ffmpeg);
+                portrait.ShowNear(screen);
+                Pump(TimeSpan.FromMilliseconds(4000));
+                Render(portrait, Path.Combine(output, "trim-portrait.png"), desktop);
+                portrait.Close();
             }
 
             // Pages

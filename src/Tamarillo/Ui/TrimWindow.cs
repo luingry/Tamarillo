@@ -55,6 +55,7 @@ namespace Tamarillo.Ui
         private readonly DispatcherTimer _clock;
         private readonly ScaleTransform _scale = new ScaleTransform(1, 1);
 
+        private MediaInfo _info;
         private double _duration;
         private double _position;
         private bool _mediaOk;
@@ -349,6 +350,7 @@ namespace Tamarillo.Ui
                 return;
             }
             SetDuration(info.Duration);
+            _info = info;
             _media.Source = new Uri(_path);
             _media.Play();
             _media.Pause();
@@ -483,11 +485,33 @@ namespace Tamarillo.Ui
             }
             _mediaOk = true;
             _frameRequest?.Cancel();
+            int turn = PreviewRotation(_info, _media.NaturalVideoWidth, _media.NaturalVideoHeight);
+            _media.LayoutTransform = turn == 0 ? Transform.Identity : new RotateTransform(turn);
             _status.Visibility = Visibility.Collapsed;
             _media.Opacity = 1;
             _frame.Opacity = 0;
             _play.Visibility = Visibility.Visible;
             _media.Position = TimeSpan.FromSeconds(_position);
+        }
+
+        /// <summary>
+        /// The turn the preview needs to stand upright. WPF's player ignores the rotation phones store in the
+        /// file (the film strip, from ffmpeg, already applies it); a quarter turn is only added when the player's
+        /// frames are not already in the upright orientation, so a player that does honour it is never turned twice.
+        /// </summary>
+        internal static int PreviewRotation(MediaInfo info, int naturalWidth, int naturalHeight)
+        {
+            if (info == null || info.Rotation == 0)
+            {
+                return 0;
+            }
+            if (info.Rotation == 180)
+            {
+                return 180;
+            }
+            bool uprightIsPortrait = info.Height > info.Width;
+            bool playerIsPortrait = naturalHeight > naturalWidth;
+            return naturalWidth > 0 && naturalHeight > 0 && uprightIsPortrait == playerIsPortrait ? 0 : info.Rotation;
         }
 
         // ═══ Playback ═══

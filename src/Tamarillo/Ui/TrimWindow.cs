@@ -121,6 +121,15 @@ namespace Tamarillo.Ui
                 Opacity = 0,
             };
             _media.MediaOpened += OnMediaOpened;
+            // A kept stretch that runs to the very end: the player stops there, so restart the loop by hand.
+            _media.MediaEnded += (s, e) =>
+            {
+                if (_playing && _ranges.Count > 0)
+                {
+                    _media.Position = TimeSpan.FromSeconds(_ranges[0].Start);
+                    _media.Play();
+                }
+            };
             _media.MediaFailed += (s, e) =>
             {
                 Core.Diagnostics.Log?.Info("Trim preview: Windows cannot play this file, using ffmpeg frames (" + e.ErrorException?.Message + ")");
@@ -143,7 +152,7 @@ namespace Tamarillo.Ui
                 Width = 32,
                 Height = 32,
                 Background = Theme.Brush("Brush.Surface3"),
-                ToolTip = "Reproduzir os trechos (Espaço)",
+                ToolTip = "Reproduzir os trechos em loop (Espaço)",
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Bottom,
                 Margin = new Thickness(10),
@@ -296,6 +305,9 @@ namespace Tamarillo.Ui
         internal IReadOnlyList<TimeRange> Ranges => _ranges;
 
         internal double Duration => _duration;
+
+        /// <summary>Dev/test hook: where the preview player is, in seconds.</summary>
+        internal double PlayerSeconds => _media.Position.TotalSeconds;
 
         /// <summary>Opens centred on <paramref name="near"/> (physical pixels), on that monitor.</summary>
         public void ShowNear(NativeMethods.POINT near)
@@ -516,7 +528,7 @@ namespace Tamarillo.Ui
 
         // ═══ Playback ═══
 
-        private void TogglePlay()
+        internal void TogglePlay()
         {
             if (!_mediaOk || _ranges.Count == 0)
             {
@@ -547,28 +559,37 @@ namespace Tamarillo.Ui
             _clock.Stop();
             _media.Pause();
             _playIcon.Icon = "Icon.Play";
-            _play.ToolTip = "Reproduzir os trechos (Espaço)";
+            _play.ToolTip = "Reproduzir os trechos em loop (Espaço)";
         }
 
-        /// <summary>While playing: follow the video and jump over what will be cut, so the preview is the result.</summary>
+        /// <summary>
+        /// While playing: follow the video and jump over what will be cut, so the preview is the result; after the
+        /// last kept stretch it loops back to the first, until paused.
+        /// </summary>
         private void OnClock()
         {
+            if (_ranges.Count == 0)
+            {
+                Pause();
+                return;
+            }
             double now = _media.Position.TotalSeconds;
-            int current = _ranges.FindIndex(r => now >= r.Start - 0.05 && now < r.End);
+            int current = _ranges.FindIndex(r => now >= r.Start - 0.05 && now < r.End - 0.04);
             if (current < 0)
             {
-                int next = _ranges.FindIndex(r => r.Start > now);
-                if (next < 0)
-                {
-                    Pause();
-                    Seek(_ranges[_ranges.Count - 1].End);
-                    return;
-                }
+                int next = NextRange(now);
                 _media.Position = TimeSpan.FromSeconds(_ranges[next].Start);
                 now = _ranges[next].Start;
             }
             _position = now;
             PlaceHeadAndTime();
+        }
+
+        /// <summary>The kept stretch playback goes to from <paramref name="seconds"/>: the next one, or the first after the last (loop).</summary>
+        internal int NextRange(double seconds)
+        {
+            int next = _ranges.FindIndex(r => r.Start > seconds + 0.01);
+            return next < 0 ? 0 : next;
         }
 
         private void Seek(double seconds)

@@ -119,6 +119,20 @@ namespace Tamarillo.DevHost
                 Pump(TimeSpan.FromMilliseconds(800));
                 Console.WriteLine($"Real trim: duration={real.Duration:0.00} ranges={string.Join(", ", real.Ranges)}");
                 Render(real, Path.Combine(output, "trim-real.png"), desktop);
+
+                // Loop check: two short stretches, played for longer than both together.
+                real.SetRanges(new[] { new Engines.TimeRange(1, 2), new Engines.TimeRange(10, 11.95) });
+                real.TogglePlay();
+                var positions = new List<double>();
+                for (int i = 0; i < 70; i++)
+                {
+                    Pump(TimeSpan.FromMilliseconds(100));
+                    positions.Add(real.PlayerSeconds);
+                }
+                real.TogglePlay();
+                int outside = positions.Skip(3).Count(t => !(t >= 0.95 && t <= 2.1) && !(t >= 9.95 && t <= 12.05));
+                int wraps = positions.Zip(positions.Skip(1), (a, b) => b < a - 5 ? 1 : 0).Sum();
+                Console.WriteLine($"Loop check: {wraps} wraps, {outside} samples outside the stretches; " + string.Join(" ", positions.Select(t => t.ToString("0.0"))));
                 real.Close();
 
                 // Phone portrait: landscape frames + rotation tag. The preview must stand upright like the strip.

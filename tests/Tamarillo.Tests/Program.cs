@@ -581,6 +581,14 @@ namespace Tamarillo.Tests
             Assert(free.X == 0 && free.Width == 300 && free.Height == 200, "free edge clamps to the picture: " + free);
             editor.ZoomAt(new Point(300, 190), 2);
             Assert(Math.Abs(editor.Zoom - 2) < 1e-6, "wheel zoom");
+            // Smooth scrolling (SmoothMice, touchpads) sends a notch as many small deltas: same total, no jumps.
+            editor.ResetView();
+            for (int i = 0; i < 12; i++)
+            {
+                editor.ZoomAt(new Point(300, 190), CropWindow.WheelFactor(10, 1.2));
+            }
+            Assert(Math.Abs(editor.Zoom - 1.2) < 1e-9, "12 × 10 units = one notch: " + editor.Zoom);
+            Assert(Math.Abs(CropWindow.WheelFactor(-120, 1.2) - 1 / 1.2) < 1e-12, "notch out");
             editor.ZoomAt(new Point(300, 190), 100);
             Assert(editor.Zoom <= 12 + 1e-6, "zoom capped");
             editor.ResetView();

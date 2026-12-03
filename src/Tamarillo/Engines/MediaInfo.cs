@@ -36,6 +36,7 @@ namespace Tamarillo.Engines
     {
         private static readonly Regex DurationPattern = new Regex(@"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", RegexOptions.Compiled);
         private static readonly Regex VideoPattern = new Regex(@"Stream #\d+:\d+.*?: Video: .*?(?<!0x)\b(\d{2,5})x(\d{2,5})\b", RegexOptions.Compiled);
+        private static readonly Regex CodecPattern = new Regex(@"Stream #\d+:\d+.*?: Video: (\w+)", RegexOptions.Compiled);
         private static readonly Regex AudioPattern = new Regex(@"Stream #\d+:\d+.*?: Audio:", RegexOptions.Compiled);
         private static readonly Regex RotatePattern = new Regex(@"(?:rotate\s*:\s*|rotation of\s*)(-?\d+(?:\.\d+)?)", RegexOptions.Compiled);
 
@@ -48,6 +49,9 @@ namespace Tamarillo.Engines
 
         /// <summary>Clockwise turn (0, 90, 180, 270) players must apply to show the frames upright (phone videos).</summary>
         public int Rotation { get; private set; }
+
+        /// <summary>ffmpeg's name for the video codec ("h264", "hevc", "vp9"…); empty if unknown.</summary>
+        public string VideoCodec { get; private set; } = string.Empty;
 
         public bool HasVideo { get; private set; }
 
@@ -74,6 +78,8 @@ namespace Tamarillo.Engines
             if (video.Success)
             {
                 info.HasVideo = true;
+                Match codec = CodecPattern.Match(banner);
+                info.VideoCodec = codec.Success ? codec.Groups[1].Value : string.Empty;
                 info.Width = int.Parse(video.Groups[1].Value, CultureInfo.InvariantCulture);
                 info.Height = int.Parse(video.Groups[2].Value, CultureInfo.InvariantCulture);
                 Match rotate = RotatePattern.Match(banner);

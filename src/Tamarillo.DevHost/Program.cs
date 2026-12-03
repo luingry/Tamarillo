@@ -36,6 +36,15 @@ namespace Tamarillo.DevHost
                 return code;
             }
 
+            int check = Array.FindIndex(args, a => a == "--trim-check");
+            if (check >= 0)
+            {
+                int code = Snapshots.TrimCheck(module, check + 1 < args.Length ? args[check + 1] : null);
+                module.Stop();
+                module.Dispose();
+                return code;
+            }
+
             int snapshot = Array.FindIndex(args, a => a == "--snapshot");
             if (snapshot >= 0)
             {

@@ -42,6 +42,8 @@ namespace Tamarillo.Ui
         private readonly TextBlock _status;
         private readonly Button _play;
         private readonly IconView _playIcon;
+        private readonly Button _mute;
+        private readonly IconView _muteIcon;
         private readonly TextBlock _time;
         private readonly Image[] _thumbs;
         private readonly Canvas _overlay;
@@ -65,6 +67,15 @@ namespace Tamarillo.Ui
         private Drag _drag;
         private CancellationTokenSource _frameRequest;
         private bool _closing;
+        private readonly DispatcherTimer _seekTimer;
+        private double _seekApplied = -1;
+        private double _jumpTarget = -1;
+        private int _jumpAt;
+        private string _copyPath;
+        private bool _onCopy;
+        private bool _copying;
+        private bool _resumeOnOpen;
+        private Border _note;
 
         public TrimWindow(string path, string ffmpeg)
         {
@@ -118,6 +129,7 @@ namespace Tamarillo.Ui
                 ScrubbingEnabled = true,
                 Stretch = Stretch.Uniform,
                 Volume = 0.6,
+                IsMuted = true, // sound starts off; the speaker button turns it on
                 Opacity = 0,
             };
             _media.MediaOpened += OnMediaOpened;
@@ -130,14 +142,9 @@ namespace Tamarillo.Ui
                     _media.Play();
                 }
             };
-            _media.MediaFailed += (s, e) =>
-            {
-                Core.Diagnostics.Log?.Info("Trim preview: Windows cannot play this file, using ffmpeg frames (" + e.ErrorException?.Message + ")");
-                _mediaOk = false;
-                _media.Opacity = 0;
-                _play.Visibility = Visibility.Collapsed;
-                RequestFrame(_position);
-            };
+            _media.MediaFailed += (s, e) => PlayerUnusable("Windows cannot play it (" + e.ErrorException?.Message + ")");
+            _seekTimer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(45) };
+            _seekTimer.Tick += (s, e) => OnSeekTimer();
             _status = new TextBlock
             {
                 Style = Theme.Get<Style>("Text.Caption"),
@@ -153,13 +160,32 @@ namespace Tamarillo.Ui
                 Height = 32,
                 Background = Theme.Brush("Brush.Surface3"),
                 ToolTip = "Reproduzir os trechos em loop (Espaço)",
-                HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(10),
                 Visibility = Visibility.Collapsed,
                 Content = _playIcon,
             };
             _play.Click += (s, e) => TogglePlay();
+            _muteIcon = new IconView { Icon = "Icon.Muted", Width = 15, Height = 15, Foreground = Theme.Brush("Brush.Text.Primary") };
+            _mute = new Button
+            {
+                Style = Theme.Get<Style>("Tama.RoundButton"),
+                Width = 32,
+                Height = 32,
+                Margin = new Thickness(6, 0, 0, 0),
+                Background = Theme.Brush("Brush.Surface3"),
+                ToolTip = "Ativar o som (M)",
+                Visibility = Visibility.Collapsed,
+                Content = _muteIcon,
+            };
+            _mute.Click += (s, e) => ToggleMute();
+            var controls = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(10),
+            };
+            controls.Children.Add(_play);
+            controls.Children.Add(_mute);
             _time = new TextBlock { Style = Theme.Get<Style>("Text.Caption"), Foreground = Theme.Brush("Brush.Text.Primary") };
             var timePill = new Border
             {
@@ -175,8 +201,20 @@ namespace Tamarillo.Ui
             previewGrid.Children.Add(_status);
             previewGrid.Children.Add(_frame);
             previewGrid.Children.Add(_media);
-            previewGrid.Children.Add(_play);
+            previewGrid.Children.Add(controls);
             previewGrid.Children.Add(timePill);
+            _note = new Border
+            {
+                Background = Theme.Brush("Brush.Surface3"),
+                CornerRadius = Theme.Get<CornerRadius>("Radius.Pill"),
+                Padding = new Thickness(10, 4, 10, 4),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(10),
+                Visibility = Visibility.Collapsed,
+                Child = new TextBlock { Style = Theme.Get<Style>("Text.Caption"), Foreground = Theme.Brush("Brush.Text.Primary"), Text = "Preparando a prévia…" },
+            };
+            previewGrid.Children.Add(_note);
             var preview = new Border
             {
                 Height = Theme.Number("Trim.PreviewHeight"),
@@ -227,8 +265,8 @@ namespace Tamarillo.Ui
             _remove = new Button
             {
                 Style = Theme.Get<Style>("Tama.RoundButton"),
-                Width = 20,
-                Height = 20,
+                Width = Theme.Number("Trim.RemoveSize"),
+                Height = Theme.Number("Trim.RemoveSize"),
                 Background = Theme.Brush("Brush.Surface3"),
                 ToolTip = "Remover este trecho",
                 Visibility = Visibility.Collapsed,
@@ -244,7 +282,7 @@ namespace Tamarillo.Ui
             _overlay.MouseMove += OnStripMove;
             _overlay.MouseLeave += (s, e) =>
             {
-                if (_drag == null)
+                if (_drag == null && !_remove.IsMouseOver && !_plus.IsMouseOver)
                 {
                     _hoverRange = -1;
                     _plusAt = -1;
@@ -254,7 +292,8 @@ namespace Tamarillo.Ui
             _overlay.MouseLeftButtonDown += OnStripDown;
             _overlay.MouseLeftButtonUp += OnStripUp;
             _overlay.LostMouseCapture += (s, e) => _drag = null;
-            var stripHost = new Grid { Margin = new Thickness(0, 14, 0, 0) };
+            // Room above the strip for the × and under it for each stretch's length.
+            var stripHost = new Grid { Margin = new Thickness(0, 14, 0, Theme.Number("Trim.LabelGap")) };
             stripHost.Children.Add(stripFrame);
             stripHost.Children.Add(_overlay);
 
@@ -269,7 +308,7 @@ namespace Tamarillo.Ui
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
             buttons.Children.Add(cancel);
             buttons.Children.Add(_trim);
-            var footer = new DockPanel { Margin = new Thickness(0, 14, 0, 0) };
+            var footer = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
             DockPanel.SetDock(buttons, Dock.Right);
             footer.Children.Add(buttons);
             footer.Children.Add(_summary);
@@ -363,11 +402,135 @@ namespace Tamarillo.Ui
             }
             SetDuration(info.Duration);
             _info = info;
-            _media.Source = new Uri(_path);
-            _media.Play();
-            _media.Pause();
+            if (NeedsPreviewCopy(info))
+            {
+                // Windows would play it slowly or not at all (HEVC, 4K, VP9…): ffmpeg frames until the light copy is ready.
+                StartPreviewCopy();
+            }
+            else
+            {
+                OpenPlayer(_path);
+            }
             RequestFrame(0);
             await LoadThumbnailsAsync(token).ConfigureAwait(true);
+        }
+
+        private const double MaxCopySeconds = 20 * 60;
+
+        /// <summary>
+        /// Whether the preview should play a light copy instead of the file: anything but H.264 up to 1080p is slow
+        /// for Windows' player to seek (a stretch would freeze a second or two at every jump) or not playable at all.
+        /// Very long videos keep the original: the copy would take too long to make.
+        /// </summary>
+        internal static bool NeedsPreviewCopy(MediaInfo info)
+        {
+            if (info == null || !info.HasVideo || info.Duration > MaxCopySeconds)
+            {
+                return false;
+            }
+            return !string.Equals(info.VideoCodec, "h264", StringComparison.OrdinalIgnoreCase) || Math.Max(info.Width, info.Height) > 1920;
+        }
+
+        private void OpenPlayer(string source)
+        {
+            _media.Source = new Uri(source);
+            _media.Play();
+            _media.Pause();
+        }
+
+        /// <summary>The player cannot show this file: ffmpeg frames now, and a light copy to play when it is ready.</summary>
+        private void PlayerUnusable(string reason)
+        {
+            if (_closing)
+            {
+                return;
+            }
+            Core.Diagnostics.Log?.Info("Trim preview: " + reason + (_onCopy ? string.Empty : "; making a preview copy"));
+            _resumeOnOpen = _playing;
+            if (_playing)
+            {
+                Pause();
+            }
+            _mediaOk = false;
+            _media.Opacity = 0;
+            _frame.Opacity = 1;
+            _play.Visibility = Visibility.Collapsed;
+            _mute.Visibility = Visibility.Collapsed;
+            RequestFrame(_position);
+            if (!_onCopy)
+            {
+                try
+                {
+                    _media.Close();
+                }
+                catch (InvalidOperationException)
+                {
+                }
+                StartPreviewCopy();
+            }
+        }
+
+        private async void StartPreviewCopy()
+        {
+            if (_copying || _onCopy || _info == null || _info.Duration > MaxCopySeconds || _closing)
+            {
+                return;
+            }
+            _copying = true;
+            _note.Visibility = Visibility.Visible;
+            string copy = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "~tamarillo-preview-" + Guid.NewGuid().ToString("N") + ".mp4");
+            int height = (int)Math.Round(Theme.Number("Trim.PreviewHeight") * 1.8 / 2) * 2;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            bool made = false;
+            try
+            {
+                made = await FfmpegEngine.PreviewCopyAsync(_ffmpeg, _path, copy, height, _cancel.Token).ConfigureAwait(true);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                Core.Diagnostics.Log?.Warn("Trim preview copy failed: " + ex.Message);
+            }
+            _copying = false;
+            _note.Visibility = Visibility.Collapsed;
+            if (!made || _closing)
+            {
+                DeleteCopy(copy);
+                return;
+            }
+            Core.Diagnostics.Log?.Info($"Trim preview copy ready in {watch.ElapsedMilliseconds} ms");
+            _copyPath = copy;
+            _onCopy = true;
+            OpenPlayer(copy);
+        }
+
+        private static void DeleteCopy(string copy)
+        {
+            if (string.IsNullOrEmpty(copy))
+            {
+                return;
+            }
+            // The player lets go of the file a moment after it closes.
+            Task.Run(async () =>
+            {
+                for (int attempt = 0; attempt < 10; attempt++)
+                {
+                    try
+                    {
+                        File.Delete(copy);
+                        return;
+                    }
+                    catch (IOException)
+                    {
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                    }
+                    await Task.Delay(500).ConfigureAwait(false);
+                }
+            });
         }
 
         /// <summary>Sets the length and starts with the whole video kept.</summary>
@@ -459,6 +622,16 @@ namespace Tamarillo.Ui
                 return;
             }
             _frameRequest?.Cancel();
+            if (_drag != null)
+            {
+                // While dragging, the nearest film-strip frame shows at once; the exact one follows when the mouse rests.
+                int index = Math.Max(0, Math.Min(_thumbs.Length - 1, (int)(seconds / _duration * _thumbs.Length)));
+                if (_thumbs[index].Source != null)
+                {
+                    _frame.Source = _thumbs[index].Source;
+                    _status.Visibility = Visibility.Collapsed;
+                }
+            }
             var request = CancellationTokenSource.CreateLinkedTokenSource(_cancel.Token);
             _frameRequest = request;
             _ = LoadFrameAsync(seconds, request);
@@ -495,15 +668,28 @@ namespace Tamarillo.Ui
             {
                 return;
             }
+            if (!_media.HasVideo)
+            {
+                PlayerUnusable("Windows opens it without a picture (codec missing)");
+                return;
+            }
             _mediaOk = true;
             _frameRequest?.Cancel();
-            int turn = PreviewRotation(_info, _media.NaturalVideoWidth, _media.NaturalVideoHeight);
+            // The copy is made upright by ffmpeg; the original may carry a phone's rotation the player ignores.
+            int turn = _onCopy ? 0 : PreviewRotation(_info, _media.NaturalVideoWidth, _media.NaturalVideoHeight);
             _media.LayoutTransform = turn == 0 ? Transform.Identity : new RotateTransform(turn);
             _status.Visibility = Visibility.Collapsed;
             _media.Opacity = 1;
             _frame.Opacity = 0;
             _play.Visibility = Visibility.Visible;
-            _media.Position = TimeSpan.FromSeconds(_position);
+            _mute.Visibility = _media.HasAudio ? Visibility.Visible : Visibility.Collapsed;
+            _seekApplied = -1;
+            SeekPlayer(_position);
+            if (_resumeOnOpen)
+            {
+                _resumeOnOpen = false;
+                TogglePlay();
+            }
         }
 
         /// <summary>
@@ -530,8 +716,14 @@ namespace Tamarillo.Ui
 
         internal void TogglePlay()
         {
-            if (!_mediaOk || _ranges.Count == 0)
+            if (_ranges.Count == 0)
             {
+                return;
+            }
+            if (!_mediaOk)
+            {
+                // Still preparing the light copy: play as soon as it opens.
+                _resumeOnOpen = _copying && !_resumeOnOpen;
                 return;
             }
             if (_playing)
@@ -539,19 +731,47 @@ namespace Tamarillo.Ui
                 Pause();
                 return;
             }
-            // Start inside a kept stretch: from the playhead if it is in one, else from the next (or the first).
-            int index = _ranges.FindIndex(r => r.Contains(_position) && r.End - _position > 0.1);
-            if (index < 0)
+            // Start inside a kept stretch: from the playhead if it is in one (from that stretch's start when the
+            // playhead sits on its end, as after dragging the end handle), else from the next one, or the first.
+            int index = _ranges.FindIndex(r => r.Contains(_position));
+            double from;
+            if (index >= 0)
             {
-                index = _ranges.FindIndex(r => r.Start > _position);
-                Seek(_ranges[index < 0 ? 0 : index].Start);
+                from = _ranges[index].End - _position > 0.1 ? _position : _ranges[index].Start;
             }
+            else
+            {
+                from = _ranges[NextRange(_position)].Start;
+            }
+            _seekTimer.Stop();
+            _position = from;
+            _media.Position = TimeSpan.FromSeconds(from);
+            _seekApplied = from;
+            MarkJump(from);
+            PlaceHeadAndTime();
             _playing = true;
             _playIcon.Icon = "Icon.Pause";
             _play.ToolTip = "Pausar (Espaço)";
             _media.Play();
             _clock.Start();
         }
+
+        /// <summary>Sound starts off (a quiet look at the cuts); the speaker button or M turns it on and off.</summary>
+        internal void ToggleMute()
+        {
+            if (_mute.Visibility != Visibility.Visible)
+            {
+                return;
+            }
+            _media.IsMuted = !_media.IsMuted;
+            _muteIcon.Icon = _media.IsMuted ? "Icon.Muted" : "Icon.Volume";
+            _mute.ToolTip = _media.IsMuted ? "Ativar o som (M)" : "Desativar o som (M)";
+        }
+
+        internal bool IsMuted => _media.IsMuted;
+
+        /// <summary>Dev/test hook: the player shows the video (the file or its light copy).</summary>
+        internal bool PlayerReady => _mediaOk;
 
         private void Pause()
         {
@@ -564,7 +784,8 @@ namespace Tamarillo.Ui
 
         /// <summary>
         /// While playing: follow the video and jump over what will be cut, so the preview is the result; after the
-        /// last kept stretch it loops back to the first, until paused.
+        /// last kept stretch it loops back to the first, until paused. Right after a jump the player may still
+        /// report where it was, so readings are ignored until it gets there (or a moment passes).
         /// </summary>
         private void OnClock()
         {
@@ -574,15 +795,31 @@ namespace Tamarillo.Ui
                 return;
             }
             double now = _media.Position.TotalSeconds;
+            if (_jumpTarget >= 0)
+            {
+                bool arrived = now >= _jumpTarget - 0.05 && now <= _jumpTarget + 1.5;
+                if (!arrived && unchecked(Environment.TickCount - _jumpAt) < 700)
+                {
+                    return;
+                }
+                _jumpTarget = -1;
+            }
             int current = _ranges.FindIndex(r => now >= r.Start - 0.05 && now < r.End - 0.04);
             if (current < 0)
             {
-                int next = NextRange(now);
-                _media.Position = TimeSpan.FromSeconds(_ranges[next].Start);
-                now = _ranges[next].Start;
+                double start = _ranges[NextRange(now)].Start;
+                _media.Position = TimeSpan.FromSeconds(start);
+                MarkJump(start);
+                now = start;
             }
             _position = now;
             PlaceHeadAndTime();
+        }
+
+        private void MarkJump(double target)
+        {
+            _jumpTarget = target;
+            _jumpAt = Environment.TickCount;
         }
 
         /// <summary>The kept stretch playback goes to from <paramref name="seconds"/>: the next one, or the first after the last (loop).</summary>
@@ -597,13 +834,40 @@ namespace Tamarillo.Ui
             _position = Math.Max(0, Math.Min(_duration, seconds));
             if (_mediaOk)
             {
-                _media.Position = TimeSpan.FromSeconds(_position);
+                SeekPlayer(_position);
             }
             else
             {
                 RequestFrame(_position);
             }
             PlaceHeadAndTime();
+        }
+
+        /// <summary>
+        /// Moves the paused player, at most one seek per tick: a drag fires a move every few milliseconds and each
+        /// seek makes the decoder work from the last keyframe, so queuing them all makes the preview lag behind the
+        /// mouse. The latest position wins; the timer stops as soon as the player has caught up.
+        /// </summary>
+        private void SeekPlayer(double seconds)
+        {
+            if (_seekTimer.IsEnabled)
+            {
+                return; // the tick applies the latest _position
+            }
+            _media.Position = TimeSpan.FromSeconds(seconds);
+            _seekApplied = seconds;
+            _seekTimer.Start();
+        }
+
+        private void OnSeekTimer()
+        {
+            if (_closing || !_mediaOk || Math.Abs(_seekApplied - _position) < 0.001)
+            {
+                _seekTimer.Stop();
+                return;
+            }
+            _media.Position = TimeSpan.FromSeconds(_position);
+            _seekApplied = _position;
         }
 
         // ═══ Strip interaction ═══
@@ -736,6 +1000,17 @@ namespace Tamarillo.Ui
             UpdateSummary();
         }
 
+        private void BeginDrag()
+        {
+            if (_playing)
+            {
+                Pause();
+            }
+            _plusAt = -1;
+        }
+
+        private void EndDrag() => Redraw();
+
         private void OnStripUp(object sender, MouseButtonEventArgs e)
         {
             Drag drag = _drag;
@@ -862,11 +1137,28 @@ namespace Tamarillo.Ui
                 }
                 if (i == _hoverRange && _ranges.Count > 1 && _drag == null)
                 {
+                    // Inside the stretch (top-right, clear of the handle), so reaching it never leaves the hover.
                     _removeIndex = i;
                     _remove.Visibility = Visibility.Visible;
-                    Canvas.SetLeft(_remove, left + width / 2 - _remove.Width / 2);
-                    Canvas.SetTop(_remove, -_remove.Height - 4);
+                    double size = _remove.Width;
+                    double inside = width - 2 * _handle;
+                    double x = inside >= size + 6 ? left + width - _handle - size - 3 : left + width / 2 - size / 2;
+                    Canvas.SetLeft(_remove, x);
+                    Canvas.SetTop(_remove, 6);
                 }
+
+                // The stretch's length, under it.
+                var length = new TextBlock
+                {
+                    Style = Theme.Get<Style>("Text.Caption"),
+                    Foreground = i == _hoverRange || (_drag != null && _drag.Index == i) ? accent : Theme.Brush("Brush.Text.Secondary"),
+                    Text = FormatLength(_ranges[i].Length),
+                };
+                length.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                double labelWidth = length.DesiredSize.Width;
+                Canvas.SetLeft(length, Math.Max(0, Math.Min(_stripWidth - labelWidth, left + width / 2 - labelWidth / 2)));
+                Canvas.SetTop(length, _stripHeight + 3);
+                _layer.Children.Add(length);
             }
 
             _playhead.Visibility = Visibility.Visible;
@@ -883,6 +1175,10 @@ namespace Tamarillo.Ui
             }
             PlaceHeadAndTime();
         }
+
+        /// <summary>A stretch's length as people read it: "4,2 s" under a minute, "1:05" from there.</summary>
+        internal static string FormatLength(double seconds) =>
+            seconds < 59.95 ? seconds.ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) + " s" : TimeRange.FormatTime(seconds);
 
         private void PlaceHeadAndTime()
         {
@@ -941,6 +1237,7 @@ namespace Tamarillo.Ui
         {
             _closing = true;
             _clock.Stop();
+            _seekTimer.Stop();
             _cancel.Cancel();
             _frameRequest?.Cancel();
             try
@@ -952,6 +1249,8 @@ namespace Tamarillo.Ui
             catch (InvalidOperationException)
             {
             }
+            DeleteCopy(_copyPath);
+            _copyPath = null;
         }
 
         private void OnKey(object sender, KeyEventArgs e)
@@ -964,6 +1263,11 @@ namespace Tamarillo.Ui
             else if (e.Key == Key.Space)
             {
                 TogglePlay();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.M)
+            {
+                ToggleMute();
                 e.Handled = true;
             }
             else if (e.Key == Key.Enter && _trim.IsEnabled)
@@ -1055,6 +1359,41 @@ namespace Tamarillo.Ui
                 thumb.Source = still;
                 thumb.Opacity = 1;
             }
+        }
+
+        /// <summary>
+        /// Dev/test hook: drags the first stretch's end (<paramref name="end"/> true) or start handle to
+        /// <paramref name="seconds"/>, through the same code as the mouse; null releases it.
+        /// </summary>
+        internal void DragHandleForTest(bool? end, double seconds)
+        {
+            if (end == null)
+            {
+                if (_drag != null)
+                {
+                    _drag = null;
+                    EndDrag();
+                }
+                return;
+            }
+            Part part = end.Value ? Part.End : Part.Start;
+            if (_drag == null || _drag.Part != part)
+            {
+                double x = end.Value ? XAt(_ranges[0].End) : XAt(_ranges[0].Start);
+                _drag = new Drag { Part = part, Index = 0, GrabTime = TimeAt(x), Original = _ranges[0], Down = new Point(x, 0), Moved = true };
+                BeginDrag();
+            }
+            ContinueDrag(new Point(XAt(seconds), 0));
+        }
+
+        /// <summary>Dev/test hook: the screen point (physical pixels) on the strip's middle line at <paramref name="seconds"/>.</summary>
+        internal Point StripPointForTest(double seconds) => _overlay.PointToScreen(new Point(XAt(seconds), _stripHeight / 2));
+
+        /// <summary>Dev/test hook: the screen point at the centre of a button ("play", "remove", "mute").</summary>
+        internal Point ButtonPointForTest(string name)
+        {
+            FrameworkElement button = name == "play" ? _play : name == "remove" ? (FrameworkElement)_remove : _mute;
+            return button.IsVisible ? button.PointToScreen(new Point(button.ActualWidth / 2, button.ActualHeight / 2)) : new Point(double.NaN, double.NaN);
         }
 
         /// <summary>Dev/test hook: shows the window without loading anything (snapshots).</summary>

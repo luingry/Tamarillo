@@ -1,6 +1,6 @@
 {
   "id": "tamarillo",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "entryAssembly": "Tamarillo.Module.dll",
   "entryType": "Tamarillo.TamarilloModule",
   "sdkVersion": 1,
@@ -8,6 +8,15 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.6.2",
+      "notes": [
+        "Trim: play works on phone videos (HEVC, 4K): the preview plays a light copy made in the background, so jumping between stretches is instant.",
+        "Trim: each stretch shows its length under it; the × that removes a stretch sits inside it and can be clicked.",
+        "Trim: sound starts muted, with a speaker button (or M) next to Play.",
+        "Trim: dragging a handle follows the mouse without lag."
+      ]
+    },
     {
       "version": "0.6.1",
       "notes": [

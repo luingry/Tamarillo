@@ -73,4 +73,7 @@
     <Geometry x:Key="Icon.Plus" po:Freeze="True">M12,6 V18 M6,12 H18</Geometry>
     <Geometry x:Key="Icon.Play" po:Freeze="True">M8,5.5 L18.5,12 L8,18.5 Z</Geometry>
     <Geometry x:Key="Icon.Pause" po:Freeze="True">M9,5.5 V18.5 M15,5.5 V18.5</Geometry>
+    <!-- Speaker with waves (sound on) and with a cross (muted). -->
+    <Geometry x:Key="Icon.Volume" po:Freeze="True">M4,9.5 H7.5 L12,5.5 V18.5 L7.5,14.5 H4 Z M15.5,9 A4,4 0 0 1 15.5,15 M18,6.5 A7.5,7.5 0 0 1 18,17.5</Geometry>
+    <Geometry x:Key="Icon.Muted" po:Freeze="True">M4,9.5 H7.5 L12,5.5 V18.5 L7.5,14.5 H4 Z M15.5,9.5 L20.5,14.5 M20.5,9.5 L15.5,14.5</Geometry>
 </ResourceDictionary>

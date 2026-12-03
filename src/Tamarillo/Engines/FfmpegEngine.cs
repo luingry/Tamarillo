@@ -162,6 +162,40 @@ namespace Tamarillo.Engines
             return MediaInfo.Parse(banner);
         }
 
+        /// <summary>
+        /// A light copy for previewing (trim editor): upright, at most <paramref name="height"/> px tall, H.264 with a
+        /// keyframe every half second so seeking is instant, quick to decode. Written to a temp path and moved to
+        /// <paramref name="output"/> when complete; returns false when ffmpeg could not make it.
+        /// </summary>
+        public static async Task<bool> PreviewCopyAsync(string ffmpeg, string path, string output, int height, CancellationToken token)
+        {
+            string temp = output + ".part.mp4";
+            try
+            {
+                await CaptureAsync(ffmpeg,
+                    $"-hide_banner -nostdin -y -hwaccel auto -i \"{path}\" -map 0:v:0 -map 0:a:0? -sn -dn " +
+                    $"-vf \"scale=-2:'min({height},ih)':flags=fast_bilinear,format=yuv420p\" -c:v libx264 -preset ultrafast -tune fastdecode -crf 30 -g 15 -keyint_min 15 " +
+                    $"-c:a aac -b:a 96k -ac 2 -movflags +faststart \"{temp}\"", token).ConfigureAwait(false);
+                if (!File.Exists(temp) || new FileInfo(temp).Length == 0)
+                {
+                    return false;
+                }
+                File.Delete(output);
+                File.Move(temp, output);
+                return true;
+            }
+            finally
+            {
+                try
+                {
+                    File.Delete(temp);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        }
+
         /// <summary>One frame at <paramref name="seconds"/>, <paramref name="height"/> px tall, as JPEG bytes (null if none).</summary>
         public static async Task<byte[]> FrameAsync(string ffmpeg, string path, double seconds, int height, CancellationToken token)
         {

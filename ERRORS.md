@@ -79,3 +79,8 @@
 
 - Cause: the wheel handler applied a full zoom step per `MouseWheel` event, assuming one event = one notch (±120). SmoothMice (and precision touchpads) split a notch into many small deltas every few ms, so each fraction zoomed a whole step.
 - Solution: zoom by `step ^ (delta / 120)` (`CropWindow.WheelFactor`), so the total per notch is the same however it arrives. Never treat a wheel event as a notch: always scale by `Delta / 120`.
+
+## 2026-12-03 — Restoring the host after a local module swap reinstalled an old version (0.4.0)
+
+- Cause: removing the swapped module folder makes SwissTechKnife repair it from the catalog, but at startup it reads the cached catalog (`%LOCALAPPDATA%\SwissTechKnife\cache\catalog.json`) unless an update check is due, and that cache still named 0.4.0.
+- Solution: with the host closed, set `lastUpdateCheckUtc` in its `settings.json` to an old date so the next start loads the live catalog, then remove the module's folder; the repair installs the released version (package URL from GitHub in `state.json`). Back up `settings.json`/`state.json` first.

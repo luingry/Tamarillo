@@ -259,8 +259,12 @@ namespace Tamarillo.Ui
             _rootScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
         }
 
+        /// <summary>Where the wheel was last opened (the cursor, physical pixels): progress rings appear here.</summary>
+        public NativeMethods.POINT Origin { get; private set; }
+
         private void PlaceAt(NativeMethods.POINT cursor)
         {
+            Origin = cursor;
             NativeMethods.GetMonitorAt(cursor, out NativeMethods.RECT work, out double scale);
             int size = (int)Math.Round(_size * scale);
             int x = Math.Max(work.Left, Math.Min(cursor.X - size / 2, work.Right - size));

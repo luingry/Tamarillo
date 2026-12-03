@@ -38,6 +38,9 @@ namespace Tamarillo.Tests
                 Run("Output names never overwrite", OutputNames);
                 Run("Radial geometry picks slots and sub-items", Geometry);
                 Run("Menus match the files", Menus);
+                Run("Video wheel: trim and rotation presets; image presets by degrees", VideoMenus);
+                Run("Trim ranges, ffmpeg arguments, banner parsing and chime", TrimModel);
+                Run("Video rotate 90° and trim two stretches (when ffmpeg is installed)", VideoRotateAndTrim);
                 Run("Subtitles SRT → VTT → SRT keep timing", Subtitles);
                 Run("CSV ⇄ JSON keep data; JSON format/minify keep numbers", Data);
                 Run("Text → DOCX → text", Docx);
@@ -390,6 +393,120 @@ namespace Tamarillo.Tests
             Assert(Encoding.ASCII.GetString(File.ReadAllBytes(mp4), 4, 4) == "ftyp", "GIF → MP4 container");
         }
 
+        private static void VideoMenus()
+        {
+            var host = new FakeHost();
+            FileSet clip = FileSet.Virtual(@"C:\v\a.mp4");
+            IReadOnlyList<MenuNode> video = MenuBuilder.Build(clip, Capabilities.Everything, host);
+            Assert(video.Count <= MenuBuilder.MaxSlots && video.Any(n => n.Id == "trim" && !n.IsGroup && n.Operation.IsInstant), "trim opens an editor");
+            MenuNode rotate = video.First(n => n.Id == "rotate");
+            Assert(rotate.Children.Select(c => c.Id).SequenceEqual(new[] { "rotate-90", "rotate-180", "rotate-270" }), "video rotation presets");
+            Assert(rotate.Children.Select(c => ((VideoRotateOperation)c.Operation).Degrees).SequenceEqual(new[] { 90, 180, 270 }), "degrees");
+            Assert(rotate.Children.Select(c => c.Icon).SequenceEqual(new[] { "Icon.Rotate90", "Icon.Rotate180", "Icon.Rotate270" }), "one arrow per angle");
+            IReadOnlyList<MenuNode> noFfmpeg = MenuBuilder.Build(clip, Capabilities.Baseline, host);
+            Assert(noFfmpeg.All(n => n.Id != "trim" && n.Id != "rotate"), "trim and rotate need ffmpeg");
+            Assert(MenuBuilder.Build(FileSet.Virtual(@"C:\v\a.mp4", @"C:\v\b.mp4"), Capabilities.Everything, host).All(n => n.Id != "trim"), "trim is for one video");
+
+            IReadOnlyList<MenuNode> image = MenuBuilder.Build(FileSet.Virtual(@"C:\a\1.jpg"), Capabilities.Everything, host);
+            List<MenuNode> imageRotate = image.First(n => n.Id == "rotate").Children.ToList();
+            Assert(imageRotate.Select(c => c.Label).SequenceEqual(new[] { "90°", "180°", "270°", "Espelhar" }), "image presets in degree order");
+            Assert(imageRotate.Take(3).Select(c => c.Id).SequenceEqual(new[] { "rotate-right", "rotate-180", "rotate-left" }), "settings keys kept");
+            List<string> catalog = MenuBuilder.Catalog(host).First(s => s.Key == "video").Entries.Select(e => e.Key).ToList();
+            Assert(catalog.Contains("video/trim") && catalog.Contains("video/rotate"), "catalog lists trim and rotate");
+
+            // Theme keys the menu names exist. pack://application needs an Application in this process.
+            if (Application.Current == null)
+            {
+                _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            }
+            var icons = new ResourceDictionary { Source = new Uri("pack://application:,,,/Tamarillo.Module;component/Theme/Icons.xaml") };
+            foreach (string icon in new[] { "Icon.Rotate90", "Icon.Rotate180", "Icon.Rotate270", "Icon.Trim", "Icon.Plus", "Icon.Minimize", "Icon.Play", "Icon.Pause" })
+            {
+                Assert(icons[icon] is Geometry geometry && !geometry.IsEmpty(), "icon " + icon);
+            }
+        }
+
+        private static void TrimModel()
+        {
+            IReadOnlyList<TimeRange> merged = VideoTrimOperation.Normalize(new[] { new TimeRange(5, 8), new TimeRange(0, 2), new TimeRange(7, 10), new TimeRange(3, 3.01) });
+            Assert(merged.Count == 2 && merged[0].Start == 0 && merged[0].End == 2 && merged[1].Start == 5 && merged[1].End == 10, "sorted, merged, empty dropped");
+            Throws<ArgumentException>(() => new VideoTrimOperation(new TimeRange[0]), "needs a range");
+            Assert(TimeRange.FormatTime(65) == "1:05" && TimeRange.FormatTime(3723) == "1:02:03", "time labels");
+
+            System.Globalization.CultureInfo culture = Thread.CurrentThread.CurrentCulture;
+            Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("pt-BR");
+            try
+            {
+                string two = FfmpegEngine.TrimArguments(@"C:\v\a.mp4", new[] { new TimeRange(1.5, 3), new TimeRange(10, 12.25) }, true, Capabilities.Everything);
+                Assert(two.Contains("-ss 1.5 -t 1.5 -i \"C:\\v\\a.mp4\"") && two.Contains("-ss 10 -t 2.25 -i"), "seconds use a dot whatever the culture");
+                Assert(two.Contains("[0:v:0][0:a:0][1:v:0][1:a:0]concat=n=2:v=1:a=1[v][a]") && two.Contains("-map \"[a]\""), "concat with audio");
+                string mute = FfmpegEngine.TrimArguments(@"C:\v\a.mp4", new[] { new TimeRange(0, 1), new TimeRange(2, 3) }, false, Capabilities.Everything);
+                Assert(mute.Contains("concat=n=2:v=1:a=0[v]") && mute.Contains("-an"), "concat without audio");
+                string one = FfmpegEngine.TrimArguments(@"C:\v\a.mp4", new[] { new TimeRange(0, 1) }, true, Capabilities.Everything);
+                Assert(!one.Contains("concat") && one.Contains("-map 0:a:0"), "one range needs no concat");
+            }
+            finally
+            {
+                Thread.CurrentThread.CurrentCulture = culture;
+            }
+
+            MediaInfo info = MediaInfo.Parse(
+                "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'a.mp4':\n  Duration: 00:01:02.50, start: 0.000000, bitrate: 1000 kb/s\n" +
+                "  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 1920x1080 [SAR 1:1 DAR 16:9], 30 fps\n" +
+                "      Side data:\n        displaymatrix: rotation of -90.00 degrees\n" +
+                "  Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, stereo, fltp, 128 kb/s\n");
+            Assert(Math.Abs(info.Duration - 62.5) < 1e-6 && info.HasVideo && info.HasAudio, "banner parsed");
+            Assert(info.Width == 1080 && info.Height == 1920, "rotation swaps the display size");
+            Assert(!MediaInfo.Parse("  Duration: 00:00:03.00\n  Stream #0:0: Video: gif, bgra, 33x21, 10 fps\n").HasAudio, "no audio");
+
+            byte[] wave = Chime.Wave();
+            Assert(Encoding.ASCII.GetString(wave, 0, 4) == "RIFF" && Encoding.ASCII.GetString(wave, 8, 4) == "WAVE" && BitConverter.ToInt32(wave, 40) == wave.Length - 44, "chime is a valid WAV");
+            short peak = 0;
+            for (int i = 44; i < wave.Length; i += 2)
+            {
+                peak = Math.Max(peak, Math.Abs(BitConverter.ToInt16(wave, i)));
+            }
+            Assert(peak > 1000 && peak < short.MaxValue * 0.3, "chime is audible but subtle");
+            Assert(Math.Abs(BitConverter.ToInt16(wave, wave.Length - 2)) < 50, "chime ends in silence (no click)");
+        }
+
+        private static void VideoRotateAndTrim()
+        {
+            if (!_caps.HasFfmpeg)
+            {
+                Console.WriteLine("        (skipped: no ffmpeg)");
+                return;
+            }
+            // 4 s, 320x180, with a tone: made by ffmpeg itself.
+            string clip = Path.Combine(Folder("video"), "clip.mp4");
+            System.Diagnostics.Process maker = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_caps.Ffmpeg,
+                $"-hide_banner -nostdin -y -f lavfi -i testsrc=size=320x180:rate=25:duration=4 -f lavfi -i sine=frequency=440:duration=4 -shortest -c:v mpeg4 -c:a aac \"{clip}\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+            });
+            maker.StandardError.ReadToEnd();
+            maker.WaitForExit();
+            Assert(File.Exists(clip), "sample video made");
+
+            MediaInfo source = FfmpegEngine.ProbeAsync(_caps.Ffmpeg, clip, CancellationToken.None).GetAwaiter().GetResult();
+            Assert(source.Width == 320 && source.Height == 180 && source.HasAudio && Math.Abs(source.Duration - 4) < 0.2, "probe");
+
+            string rotated = RunSingle(new VideoRotateOperation(90), clip);
+            MediaInfo turned = FfmpegEngine.ProbeAsync(_caps.Ffmpeg, rotated, CancellationToken.None).GetAwaiter().GetResult();
+            Assert(turned.Width == 180 && turned.Height == 320, "90° swaps width and height");
+            Assert(Path.GetFileName(rotated) == "clip (girado).mp4", "rotated name");
+
+            string trimmed = RunSingle(new VideoTrimOperation(new[] { new TimeRange(0.5, 1.5), new TimeRange(2.5, 3.5) }), clip);
+            MediaInfo cut = FfmpegEngine.ProbeAsync(_caps.Ffmpeg, trimmed, CancellationToken.None).GetAwaiter().GetResult();
+            Assert(Math.Abs(cut.Duration - 2) < 0.25 && cut.HasAudio && cut.Width == 320, "two stretches joined: " + cut.Duration);
+            Assert(Path.GetFileName(trimmed) == "clip (trim).mp4", "trim name");
+
+            byte[] frame = FfmpegEngine.FrameAsync(_caps.Ffmpeg, clip, 1, 56, CancellationToken.None).GetAwaiter().GetResult();
+            Assert(frame != null && frame.Length > 100 && frame[0] == 0xFF && frame[1] == 0xD8, "filmstrip frame is a JPEG");
+        }
+
         private static void Hash()
         {
             string file = Path.Combine(Folder("hash"), "abc.txt");
@@ -596,6 +713,10 @@ namespace Tamarillo.Tests
             public IntPtr ShareOwner => IntPtr.Zero;
 
             public void FloatImage(string path)
+            {
+            }
+
+            public void OpenTrim(string path)
             {
             }
         }

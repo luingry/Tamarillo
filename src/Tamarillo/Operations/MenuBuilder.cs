@@ -89,6 +89,9 @@ namespace Tamarillo.Operations
         IntPtr ShareOwner { get; }
 
         void FloatImage(string path);
+
+        /// <summary>Opens the trim editor for one video; the editor runs the trim job itself.</summary>
+        void OpenTrim(string path);
     }
 
     /// <summary>
@@ -257,7 +260,7 @@ namespace Tamarillo.Operations
             switch (files.Kind)
             {
                 case FileKind.Image: AddImage(items, files, caps); break;
-                case FileKind.Video: AddVideo(items, files, caps); break;
+                case FileKind.Video: AddVideo(items, files, caps, host); break;
                 case FileKind.Audio: AddAudio(items, files, caps); break;
                 case FileKind.Pdf: AddPdf(items, files, caps, host); break;
                 case FileKind.Document:
@@ -317,9 +320,10 @@ namespace Tamarillo.Operations
             items.Add(Action("compress", "Comprimir", "Comprimir em JPG", "Icon.Compress", new ImageCompressOperation()));
             items.Add(Group("rotate", "Girar", "Girar ou espelhar", "Icon.Rotate", new[]
             {
-                Action("rotate-left", "Esquerda", "Girar 90° à esquerda", "Icon.RotateLeft", new ImageRotateOperation(RotateKind.Left)),
-                Action("rotate-right", "Direita", "Girar 90° à direita", "Icon.RotateRight", new ImageRotateOperation(RotateKind.Right)),
+                // Ids predate the degree presets (rotate-right = 90° clockwise): they are settings keys, never rename.
+                Action("rotate-right", "90°", "Girar 90° (sentido horário)", "Icon.Rotate90", new ImageRotateOperation(RotateKind.Right)),
                 Action("rotate-180", "180°", "Girar 180°", "Icon.Rotate180", new ImageRotateOperation(RotateKind.Half)),
+                Action("rotate-left", "270°", "Girar 270° (sentido horário)", "Icon.Rotate270", new ImageRotateOperation(RotateKind.Left)),
                 Action("flip", "Espelhar", "Espelhar na horizontal", "Icon.Flip", new ImageRotateOperation(RotateKind.FlipHorizontal)),
             }));
             items.Add(Action("pdf", "PDF", files.Count > 1 ? $"Juntar {files.Count} imagens em um PDF" : "Criar PDF", "Icon.Pdf", new ImagesToPdfOperation()));
@@ -330,7 +334,7 @@ namespace Tamarillo.Operations
             items.Add(Action("strip", "Metadados", "Remover metadados (EXIF, GPS)", "Icon.Erase", new ImageStripMetadataOperation()));
         }
 
-        private static void AddVideo(List<MenuNode> items, FileSet files, Capabilities caps)
+        private static void AddVideo(List<MenuNode> items, FileSet files, Capabilities caps, IWheelHost host)
         {
             var formats = new List<MenuNode>();
             foreach (string ext in new[] { "mp4", "mov", "mkv", "webm", "avi", "wmv", "gif" })
@@ -343,6 +347,15 @@ namespace Tamarillo.Operations
             if (formats.Count > 0)
             {
                 items.Add(Group("convert", "Converter", "Converter vídeo", "Icon.Convert", formats));
+            }
+            if (files.Count == 1 && caps.HasFfmpeg)
+            {
+                // Opens the trim editor; the editor starts the job.
+                items.Add(Action("trim", "Trim", "Recortar trechos do vídeo", "Icon.Trim", new InstantOperation("Trim", set =>
+                {
+                    host.OpenTrim(set.Items[0].Path);
+                    return null;
+                })));
             }
             var audio = new List<MenuNode>();
             foreach (string ext in new[] { "mp3", "m4a", "wav", "flac", "opus" })
@@ -362,6 +375,15 @@ namespace Tamarillo.Operations
                 {
                     Group("quality", "Qualidade", "Preservar qualidade", "Icon.Quality", Resolutions(VideoProfile.Quality)),
                     Group("efficiency", "Eficiência", "Máxima eficiência", "Icon.Efficiency", Resolutions(VideoProfile.Efficiency)),
+                }));
+            }
+            if (caps.HasFfmpeg)
+            {
+                items.Add(Group("rotate", "Girar", "Girar vídeo", "Icon.Rotate", new[]
+                {
+                    Action("rotate-90", "90°", "Girar 90° (sentido horário)", "Icon.Rotate90", new VideoRotateOperation(90)),
+                    Action("rotate-180", "180°", "Girar 180°", "Icon.Rotate180", new VideoRotateOperation(180)),
+                    Action("rotate-270", "270°", "Girar 270° (sentido horário)", "Icon.Rotate270", new VideoRotateOperation(270)),
                 }));
             }
         }

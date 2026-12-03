@@ -1,6 +1,6 @@
 {
   "id": "tamarillo",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "entryAssembly": "Tamarillo.Module.dll",
   "entryType": "Tamarillo.TamarilloModule",
   "sdkVersion": 1,
@@ -8,6 +8,14 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.5.0",
+      "notes": [
+        "Rotate images and videos by 90°, 180° or 270° (videos need FFmpeg); each preset's arrow sweeps the angle it turns.",
+        "Trim videos (with FFmpeg): a quick editor with a preview and a film strip; mark one or more stretches, add more with the + and Trim joins them into one MP4.",
+        "Progress now shows as a ring where you opened the wheel: drag it anywhere, cancel it, or minimize it to keep working; a minimized job ends with a green check above the taskbar and a soft chime."
+      ]
+    },
     {
       "version": "0.4.0",
       "notes": [

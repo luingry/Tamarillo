@@ -65,28 +65,61 @@ namespace Tamarillo.DevHost
             Snapshot(wheel, controller, FileSet.Virtual(@"C:\docs\", @"C:\x\notes.txt"), screen, desktop, Path.Combine(output, "wheel-5-mixed.png"), 3);
             Snapshot(wheel, controller, FileSet.Virtual(@"C:\d\relatorio.pdf"), screen, desktop, Path.Combine(output, "wheel-6-pdf.png"), -1);
 
-            // Overlay: running, done, failed
-            OverlayWindow overlay = controller.OverlayWindow;
+            SubRingSnapshot(wheel, controller, FileSet.Virtual(@"C:\v\clip.mp4"), "rotate", screen, desktop, Path.Combine(output, "wheel-10-video-rotate.png"));
+
+            // Progress rings: running (hover buttons), unknown amount, done, failed
             MenuNode convert = MenuBuilder.Build(images, controller.Capabilities, controller)[0].Children[1];
             var running = new Job(convert, FileSet.Virtual(@"C:\f\a.heic", @"C:\f\b.heic", @"C:\f\c.heic"));
             running.Start();
             running.Report(0.42, "b.heic");
+            var spinning = new Job(convert, images);
+            spinning.Start();
             var done = new Job(convert, images);
             done.Start();
-            done.Complete(new OperationResult(new[] { Path.Combine(samples, "praia.png") }));
             var failed = new Job(convert, images);
             failed.Start();
-            failed.Fail("O Windows não consegue abrir esta imagem. Instale a extensão do formato na Microsoft Store.");
-            overlay.Add(running, null);
-            overlay.Add(done, null);
-            overlay.Add(failed, null);
-            Pump(TimeSpan.FromMilliseconds(900));
-            Render((FrameworkElement)overlay.Content, Path.Combine(output, "overlay.png"), desktop);
-            running.Cancel();
-            done.Cancel();
-            foreach (JobCard card in ((System.Windows.Controls.Panel)overlay.Content).Children.OfType<JobCard>().ToList())
+            RingSnapshot(running, screen, desktop, Path.Combine(output, "ring-1-running.png"), hover: true, then: null);
+            RingSnapshot(spinning, screen, desktop, Path.Combine(output, "ring-2-unknown.png"), hover: false, then: null);
+            RingSnapshot(done, screen, desktop, Path.Combine(output, "ring-3-done.png"), hover: false,
+                then: () => done.Complete(new OperationResult(new[] { Path.Combine(samples, "praia.png") })));
+            RingSnapshot(failed, screen, desktop, Path.Combine(output, "ring-4-failed.png"), hover: false,
+                then: () => failed.Fail("O Windows não consegue abrir esta imagem. Instale a extensão do formato na Microsoft Store."));
+
+            // Corner badge (minimized job done)
+            CompletionBadgeWindow badge = controller.BadgeWindow;
+            badge.ShowFor(done, screen);
+            Pump(TimeSpan.FromMilliseconds(700));
+            Render(badge.Stage, Path.Combine(output, "badge.png"), desktop);
+            badge.Hide();
+
+            // Trim editor: two stretches, "+" on a gap, × on the hovered stretch
+            var trim = new TrimWindow(photo, controller.Capabilities.Ffmpeg ?? "ffmpeg.exe");
+            trim.ShowStatic();
+            trim.SetDuration(95);
+            trim.SetRanges(new[] { new Engines.TimeRange(6, 31), new Engines.TimeRange(52, 70) });
+            trim.SetStills(new BitmapImage(new Uri(photo)));
+            trim.HoverForSnapshot(82, 1);
+            Pump(TimeSpan.FromMilliseconds(500));
+            Render(trim, Path.Combine(output, "trim.png"), desktop);
+            trim.Close();
+
+            // Trim editor on a real clip (ffmpeg makes it): probe, Media Foundation preview, film strip.
+            if (controller.Capabilities.HasFfmpeg)
             {
-                card.Leave();
+                string clip = Path.Combine(samples, "clip.mp4");
+                var maker = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(controller.Capabilities.Ffmpeg,
+                    $"-hide_banner -nostdin -y -f lavfi -i testsrc2=size=640x360:rate=25:duration=12 -f lavfi -i sine=frequency=440:duration=12 -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac \"{clip}\"")
+                { UseShellExecute = false, CreateNoWindow = true });
+                maker.WaitForExit();
+                var real = new TrimWindow(clip, controller.Capabilities.Ffmpeg);
+                real.ShowNear(screen);
+                Pump(TimeSpan.FromMilliseconds(4000));
+                real.SetRanges(new[] { new Engines.TimeRange(1, 5) });
+                real.AddRangeAt(real.Duration * 0.8);
+                Pump(TimeSpan.FromMilliseconds(800));
+                Console.WriteLine($"Real trim: duration={real.Duration:0.00} ranges={string.Join(", ", real.Ranges)}");
+                Render(real, Path.Combine(output, "trim-real.png"), desktop);
+                real.Close();
             }
 
             // Pages
@@ -157,6 +190,22 @@ namespace Tamarillo.DevHost
             Pump(TimeSpan.FromMilliseconds(600));
             Render(wheel.Stage, path, background);
             wheel.Dismiss(animated: false);
+        }
+
+        private static void RingSnapshot(Job job, NativeMethods.POINT at, Brush background, string path, bool hover, Action then)
+        {
+            var ring = new ProgressRingWindow(job);
+            ring.ShowAt(at);
+            Pump(TimeSpan.FromMilliseconds(500));
+            if (hover)
+            {
+                ring.ShowButtonsForSnapshot();
+            }
+            then?.Invoke();
+            Pump(TimeSpan.FromMilliseconds(700));
+            Render(ring.Stage, path, background);
+            job.Cancel();
+            ring.Close();
         }
 
         private static Vector Polar(double radius, double degrees)

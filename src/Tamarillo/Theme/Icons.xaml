@@ -30,9 +30,14 @@
     <Geometry x:Key="Icon.Quality" po:Freeze="True">M7,4 H17 L21,9 L12,20 L3,9 Z M3,9 H21 M10,4 L8.5,9 L12,20 L15.5,9 L14,4</Geometry>
     <Geometry x:Key="Icon.Efficiency" po:Freeze="True">M20,4 C12,4 6,9 6,16 V20 M6,16 C13,16 19,11 20,4 M10,12 H15</Geometry>
     <Geometry x:Key="Icon.Rotate" po:Freeze="True">M4,12 A8,8 0 1 0 6.5,6.2 M4,3.5 V7.5 H8</Geometry>
-    <Geometry x:Key="Icon.RotateLeft" po:Freeze="True">M4,12 A8,8 0 1 0 6.5,6.2 M4,3.5 V7.5 H8</Geometry>
-    <Geometry x:Key="Icon.RotateRight" po:Freeze="True">M20,12 A8,8 0 1 1 17.5,6.2 M20,3.5 V7.5 H16</Geometry>
-    <Geometry x:Key="Icon.Rotate180" po:Freeze="True">M5,14 A7,7 0 0 1 19,14 M19,8 V14 H13 M8,18 H16</Geometry>
+    <!-- Rotation presets: a tick marks where the turn starts (12 o'clock); the arrow sweeps clockwise exactly the
+         angle it rotates (a quarter, half or three quarters of the circle) and points where it ends; dots trace
+         the rest of the circle, so the share of a full turn reads at a glance. -->
+    <Geometry x:Key="Icon.Rotate90" po:Freeze="True">M12,2.5 V6.5 M12,4.5 A7.5,7.5 0 0 1 19.5,12 M17,9.6 L19.5,12.3 L22,9.6 M17.3,17.3 H17.31 M12,19.5 H12.01 M6.7,17.3 H6.71 M4.5,12 H4.51 M6.7,6.7 H6.71</Geometry>
+    <Geometry x:Key="Icon.Rotate180" po:Freeze="True">M12,2.5 V6.5 M12,4.5 A7.5,7.5 0 0 1 12,19.5 M14.6,17.1 L11.8,19.5 L14.6,21.9 M6.7,17.3 H6.71 M4.5,12 H4.51 M6.7,6.7 H6.71</Geometry>
+    <Geometry x:Key="Icon.Rotate270" po:Freeze="True">M12,2.5 V6.5 M12,4.5 A7.5,7.5 0 1 1 4.5,12 M2,14.4 L4.5,11.7 L7,14.4 M6.7,6.7 H6.71</Geometry>
+    <!-- Trim: the kept stretch between two handles, played. -->
+    <Geometry x:Key="Icon.Trim" po:Freeze="True">M7.5,4.5 H5 V19.5 H7.5 M16.5,4.5 H19 V19.5 H16.5 M10,8.5 L15,12 L10,15.5 Z</Geometry>
     <Geometry x:Key="Icon.Flip" po:Freeze="True">M12,3 V21 M9,6 L3.5,18 H9 Z M15,6 L20.5,18 H15 Z</Geometry>
     <Geometry x:Key="Icon.Merge" po:Freeze="True">M5,4 V8 A4,4 0 0 0 9,12 H15 A4,4 0 0 1 19,16 V20 M19,4 V8 A4,4 0 0 1 15,12 M9,12 A4,4 0 0 0 5,16 V20 M12,12 V4 M9.5,6.5 L12,4 L14.5,6.5</Geometry>
     <Geometry x:Key="Icon.Erase" po:Freeze="True">M14.5,4.5 L19.5,9.5 L10,19 H5.5 L3.5,17 A1.4,1.4 0 0 1 3.5,15 Z M9,10 L14,15 M10,19 H20</Geometry>
@@ -62,4 +67,8 @@
     <Geometry x:Key="Icon.Close" po:Freeze="True">M6,6 L18,18 M18,6 L6,18</Geometry>
     <Geometry x:Key="Icon.Alert" po:Freeze="True">M12,8 V13 M12,16.5 V16.51 M12,3.5 A8.5,8.5 0 1 1 11.99,3.5 Z</Geometry>
     <Geometry x:Key="Icon.Cancel" po:Freeze="True">M12,3.5 A8.5,8.5 0 1 1 11.99,3.5 Z M6,6 L18,18</Geometry>
+    <Geometry x:Key="Icon.Minimize" po:Freeze="True">M6,12 H18</Geometry>
+    <Geometry x:Key="Icon.Plus" po:Freeze="True">M12,6 V18 M6,12 H18</Geometry>
+    <Geometry x:Key="Icon.Play" po:Freeze="True">M8,5.5 L18.5,12 L8,18.5 Z</Geometry>
+    <Geometry x:Key="Icon.Pause" po:Freeze="True">M9,5.5 V18.5 M15,5.5 V18.5</Geometry>
 </ResourceDictionary>

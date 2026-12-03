@@ -49,3 +49,23 @@
 
 - Cause: the host's ComboBox template draws the selection box from `SelectionBoxItem` with no item template, so `DisplayMemberPath` only reaches the drop-down list.
 - Solution: bind plain objects whose `ToString()` returns the display text (`MenuSection.ToString() => Title`), or give the items a `DataTemplate`.
+
+## 2026-12-03 — Tests: `NotSupportedException: Prefixo URI não reconhecido` loading a module XAML dictionary
+
+- Cause: `pack://application:,,,/…` (and relative `/Assembly;component/…` URIs) only resolve once an `Application` exists in the process; the test exe has none. Touching `PackUriHelper` alone is not enough.
+- Solution: the test creates `new Application { ShutdownMode = OnExplicitShutdown }` before loading `Icons.xaml`.
+
+## 2026-12-03 — Buttons inside a redrawn Canvas never raise `Click`
+
+- Cause: the trim strip rebuilt every child on each `MouseMove`; removing the pressed button from the tree drops its mouse capture, so the click never completes.
+- Solution: keep interactive children (`+`, ×, playhead) persistent and only redraw a non-hit-testable layer; ignore strip moves that originate inside a button.
+
+## 2026-12-03 — `CS0108`-style clash naming a `Window` event `Left`
+
+- Cause: `Window.Left` is the position property; a `Left` event on a Window subclass hides it (warnings are errors).
+- Solution: named the ring's event `Gone`. Don't reuse `Window` member names (`Left`, `Top`, `Closed`…) for module events.
+
+## 2026-12-03 — Trim editor stuck on "Carregando…", log: `O thread de chamada não pode acessar este objeto`
+
+- Cause: `LoadAsync` was started from code with no `SynchronizationContext` (DevHost snapshots run before the dispatcher loop), so `ConfigureAwait(true)` resumed on the thread pool and touched WPF objects there.
+- Solution: start async UI loading from `Dispatcher.BeginInvoke`, which guarantees a `DispatcherSynchronizationContext` whoever opens the window.

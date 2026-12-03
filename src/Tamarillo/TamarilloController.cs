@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media.Imaging;
@@ -33,7 +34,9 @@ namespace Tamarillo
         private readonly KeyboardHook _hook = new KeyboardHook();
         private readonly JobRunner _jobs;
         private RadialWindow _wheel;
-        private OverlayWindow _overlay;
+        private readonly List<ProgressRingWindow> _rings = new List<ProgressRingWindow>();
+        private CompletionBadgeWindow _badge;
+        private TrimWindow _trim;
         private volatile Capabilities _capabilities = Capabilities.Baseline;
         private bool _started;
         private bool _chordHeld;
@@ -45,8 +48,8 @@ namespace Tamarillo
             _settings = settings;
             _dispatcher = context.Dispatcher;
             _jobs = new JobRunner(_dispatcher, () => _settings.Current, () => _capabilities);
-            _jobs.JobStarted += job => Overlay.Add(job, Theme.Duration("Overlay.AutoDismiss").TimeSpan);
-            _jobs.InstantFinished += job => Overlay.Add(job, TimeSpan.FromSeconds(job.State == JobState.Failed ? 5 : 1.8));
+            _jobs.JobStarted += ShowRing;
+            _jobs.InstantFinished += ShowRing;
             _hook.ChordDown += () => _dispatcher.BeginInvoke(new Action(OnChordDown), DispatcherPriority.Input);
             _hook.ChordUp += () => _dispatcher.BeginInvoke(new Action(OnChordUp), DispatcherPriority.Input);
             _hook.Navigation += key => _dispatcher.BeginInvoke(new Action(() => _wheel?.Navigate(key)), DispatcherPriority.Input);
@@ -66,11 +69,14 @@ namespace Tamarillo
 
         public string DataDirectory => _context.DataDirectory;
 
-        public IntPtr ShareOwner => Overlay.IsVisible ? new System.Windows.Interop.WindowInteropHelper(Overlay).Handle : Wheel.Handle;
+        public IntPtr ShareOwner => Wheel.Handle;
 
         internal RadialWindow WheelWindow => Wheel;
 
-        internal OverlayWindow OverlayWindow => Overlay;
+        /// <summary>Progress rings on screen or minimized (snapshots, tests).</summary>
+        internal IReadOnlyList<ProgressRingWindow> Rings => _rings;
+
+        internal CompletionBadgeWindow BadgeWindow => Badge;
 
         private RadialWindow Wheel
         {
@@ -83,35 +89,14 @@ namespace Tamarillo
                         MenuProvider = files => MenuBuilder.Build(files, _capabilities, this, _settings.Current.HiddenItems),
                         ThumbnailProvider = path => ShellThumbnail.GetAsync(path, 192),
                     };
-                    _wheel.Committed += (node, files) => _jobs.Run(node, files);
+                    _wheel.Committed += (node, files) => _jobs.Run(node, files, _wheel.Origin);
                     _wheel.ModeChanged += () => _hook.CaptureNavigation = _wheel.WantsKeyboard;
                 }
                 return _wheel;
             }
         }
 
-        private OverlayWindow Overlay
-        {
-            get
-            {
-                if (_overlay == null)
-                {
-                    _overlay = new OverlayWindow();
-                    TamarilloSettings s = _settings.Current;
-                    if (s.OverlayPlaced)
-                    {
-                        _overlay.SetAnchor((int)s.OverlayLeft, (int)s.OverlayTop);
-                    }
-                    _overlay.AnchorMoved += (right, bottom) => _settings.Update(x =>
-                    {
-                        x.OverlayLeft = right;
-                        x.OverlayTop = bottom;
-                        x.OverlayPlaced = true;
-                    });
-                }
-                return _overlay;
-            }
-        }
+        private CompletionBadgeWindow Badge => _badge ?? (_badge = new CompletionBadgeWindow());
 
         public void Start()
         {
@@ -126,13 +111,12 @@ namespace Tamarillo
                 _context.Log.Error("Keyboard hook could not be installed");
                 _context.Notify("O Tamarillo não conseguiu registrar o atalho de teclado.", NotificationKind.Error);
             }
-            // Warm the windows when the app is idle, so the first wheel is instant.
+            // Warm the wheel when the app is idle, so the first one is instant.
             _dispatcher.BeginInvoke(new Action(() =>
             {
                 if (_started)
                 {
                     _ = Wheel;
-                    _ = Overlay;
                 }
             }), DispatcherPriority.ApplicationIdle);
             _ = DetectAsync(delay: TimeSpan.FromSeconds(2));
@@ -157,10 +141,47 @@ namespace Tamarillo
             _settings.Changed -= OnSettingsChanged;
             _hook.Dispose();
             _wheel?.Close();
-            _overlay?.Close();
+            foreach (ProgressRingWindow ring in _rings.ToList())
+            {
+                ring.Job.Cancel();
+                ring.Close();
+            }
+            _rings.Clear();
+            _trim?.Close();
+            _badge?.Close();
             _wheel = null;
-            _overlay = null;
+            _badge = null;
+            _trim = null;
         }
+
+        // ═══ Progress ═══
+
+        /// <summary>A ring for <paramref name="job"/> where the wheel was opened, nudged aside from rings already there.</summary>
+        private void ShowRing(Job job)
+        {
+            var ring = new ProgressRingWindow(job);
+            ring.Gone += r => _rings.Remove(r);
+            ring.CompletedWhileMinimized += r => Badge.ShowFor(r.Job, r.Anchor);
+            ring.ShowAt(FreeSpot(job.Anchor));
+            _rings.Add(ring);
+        }
+
+        private NativeMethods.POINT FreeSpot(NativeMethods.POINT anchor)
+        {
+            NativeMethods.GetMonitorAt(anchor, out _, out double scale);
+            int step = (int)Math.Round((Theme.Number("Ring.Size") + 12) * scale);
+            for (int tries = 0; tries < 12; tries++)
+            {
+                NativeMethods.POINT probe = anchor;
+                if (!_rings.Any(r => !r.IsMinimized && Math.Abs(r.Anchor.X - probe.X) < step && Math.Abs(r.Anchor.Y - probe.Y) < step))
+                {
+                    break;
+                }
+                anchor.X += step;
+            }
+            return anchor;
+        }
+
 
         /// <summary>Re-runs engine detection (settings page button, ffmpeg path change).</summary>
         public Task RedetectAsync() => DetectAsync(TimeSpan.Zero);
@@ -287,6 +308,32 @@ namespace Tamarillo
         }
 
         // ═══ IWheelHost ═══
+
+        /// <summary>Trim editor at the wheel's spot; its "Trim" runs the job, whose ring appears there too.</summary>
+        public void OpenTrim(string path)
+        {
+            string ffmpeg = _capabilities.Ffmpeg;
+            if (ffmpeg == null)
+            {
+                return;
+            }
+            _trim?.Close();
+            NativeMethods.POINT anchor = Wheel.Origin;
+            var editor = new TrimWindow(path, ffmpeg);
+            editor.Trimmed += ranges => _jobs.Run(
+                new MenuNode("trim", "Trim", "Recortar trechos do vídeo", "Icon.Trim", new VideoTrimOperation(ranges)),
+                FileSet.FromPaths(new[] { path }),
+                anchor);
+            editor.Closed += (s, e) =>
+            {
+                if (_trim == editor)
+                {
+                    _trim = null;
+                }
+            };
+            _trim = editor;
+            editor.ShowNear(anchor);
+        }
 
         public void FloatImage(string path)
         {

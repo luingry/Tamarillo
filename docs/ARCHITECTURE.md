@@ -10,7 +10,10 @@ OLE drag ─► RadialWindow (DragEnter: files → MenuBuilder) ──┘
              JobRunner ─► Operation.RunAsync (thread pool / STA workers, below-normal priority, ≤ 2 at once)
                  │            └─ Engines: WIC · Media Foundation · Windows.Data.Pdf · OCR · tar.exe · ffmpeg* · Office/LibreOffice*
                  ▼
-             OverlayWindow ─► JobCard (progress → ✓ / error)
+             ProgressRingWindow at the wheel's origin (progress → ✓ / error; minimized → CompletionBadgeWindow + Chime)
+
+"Trim" is an instant action that opens TrimWindow (ffmpeg probe + film-strip frames, below normal);
+its "Trim" button hands VideoTrimOperation to the JobRunner like any wheel choice.
 ```
 
 ## Lightness budget

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using Tamarillo.Core;
+using Tamarillo.Native;
 using Tamarillo.Operations;
 
 namespace Tamarillo.Jobs
@@ -43,6 +44,9 @@ namespace Tamarillo.Jobs
         public FileSet Files { get; }
 
         public CancellationToken Token => _cancel.Token;
+
+        /// <summary>Where its progress ring appears (physical pixels): where the wheel was opened.</summary>
+        internal NativeMethods.POINT Anchor { get; set; }
 
         public IReadOnlyList<string> Outputs { get; private set; } = Array.Empty<string>();
 

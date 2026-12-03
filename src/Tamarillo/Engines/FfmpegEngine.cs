@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -102,9 +103,153 @@ namespace Tamarillo.Engines
             return profile == VideoProfile.Efficiency ? "-c:v mpeg4 -q:v 6" : "-c:v mpeg4 -q:v 3";
         }
 
-        public static async Task RunAsync(string ffmpeg, string input, string output, string arguments, Action<double> progress, CancellationToken token)
+        /// <summary>Rotation clockwise by 90, 180 or 270 degrees, re-encoded to H.264/AAC MP4 (players ignore rotation flags too often).</summary>
+        public static string RotateArguments(int degrees, Capabilities caps)
         {
-            string args = $"-hide_banner -nostdin -y -i \"{input}\" {arguments} -progress pipe:1 -nostats \"{output}\"";
+            string filter = degrees == 90 ? "transpose=1" : degrees == 270 ? "transpose=2" : "hflip,vflip";
+            return $"-vf \"{filter}\" " + H264(caps, VideoProfile.None, 0) + " -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart";
+        }
+
+        /// <summary>
+        /// Inputs and encoding for keeping <paramref name="ranges"/> of one video, joined in order. Each range is
+        /// its own input seeked with <c>-ss</c>/<c>-t</c> (fast, and frame-accurate when re-encoding), so only the
+        /// kept stretches are decoded; two or more are joined with the concat filter.
+        /// </summary>
+        public static string TrimArguments(string input, IReadOnlyList<TimeRange> ranges, bool hasAudio, Capabilities caps)
+        {
+            var args = new StringBuilder();
+            foreach (TimeRange range in ranges)
+            {
+                args.Append("-ss ").Append(Seconds(range.Start)).Append(" -t ").Append(Seconds(range.Length)).Append(" -i \"").Append(input).Append("\" ");
+            }
+            if (ranges.Count == 1)
+            {
+                args.Append("-map 0:v:0 ").Append(hasAudio ? "-map 0:a:0 " : string.Empty);
+            }
+            else
+            {
+                args.Append("-filter_complex \"");
+                for (int i = 0; i < ranges.Count; i++)
+                {
+                    args.Append('[').Append(i).Append(":v:0]");
+                    if (hasAudio)
+                    {
+                        args.Append('[').Append(i).Append(":a:0]");
+                    }
+                }
+                args.Append("concat=n=").Append(ranges.Count).Append(":v=1:a=").Append(hasAudio ? 1 : 0).Append(hasAudio ? "[v][a]\" " : "[v]\" ");
+                args.Append("-map \"[v]\" ").Append(hasAudio ? "-map \"[a]\" " : string.Empty);
+            }
+            args.Append(H264(caps, VideoProfile.None, 0)).Append(" -pix_fmt yuv420p ");
+            args.Append(hasAudio ? "-c:a aac -b:a 160k " : "-an ");
+            args.Append("-movflags +faststart");
+            return args.ToString();
+        }
+
+        public static string Seconds(double seconds) => Math.Max(0, seconds).ToString("0.###", CultureInfo.InvariantCulture);
+
+        /// <summary>Duration, display size (rotation applied) and audio presence, read from ffmpeg's banner.</summary>
+        public static async Task<MediaInfo> ProbeAsync(string ffmpeg, string path, CancellationToken token)
+        {
+            string banner = await CaptureAsync(ffmpeg, $"-hide_banner -nostdin -i \"{path}\"", token).ConfigureAwait(false);
+            return MediaInfo.Parse(banner);
+        }
+
+        /// <summary>One frame at <paramref name="seconds"/>, <paramref name="height"/> px tall, as JPEG bytes (null if none).</summary>
+        public static async Task<byte[]> FrameAsync(string ffmpeg, string path, double seconds, int height, CancellationToken token)
+        {
+            string temp = Path.Combine(Path.GetTempPath(), "~tamarillo-frame-" + Guid.NewGuid().ToString("N") + ".jpg");
+            try
+            {
+                await CaptureAsync(ffmpeg, $"-hide_banner -nostdin -y -ss {Seconds(seconds)} -i \"{path}\" -frames:v 1 -vf \"scale=-2:{height}\" -q:v 4 \"{temp}\"", token).ConfigureAwait(false);
+                return File.Exists(temp) ? File.ReadAllBytes(temp) : null;
+            }
+            finally
+            {
+                try
+                {
+                    File.Delete(temp);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        }
+
+        /// <summary>Runs ffmpeg to completion at below-normal priority and returns its stderr (ffmpeg's log).</summary>
+        private static async Task<string> CaptureAsync(string ffmpeg, string args, CancellationToken token)
+        {
+            var info = new ProcessStartInfo(ffmpeg, args)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardErrorEncoding = Encoding.UTF8,
+            };
+            var log = new StringBuilder();
+            var exited = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using (var process = new Process { StartInfo = info, EnableRaisingEvents = true })
+            {
+                process.ErrorDataReceived += (s, e) =>
+                {
+                    if (e.Data != null)
+                    {
+                        lock (log)
+                        {
+                            log.AppendLine(e.Data);
+                        }
+                    }
+                };
+                process.OutputDataReceived += (s, e) => { };
+                process.Exited += (s, e) => exited.TrySetResult(0);
+                process.Start();
+                try
+                {
+                    process.PriorityClass = ProcessPriorityClass.BelowNormal;
+                }
+                catch (InvalidOperationException)
+                {
+                }
+                process.BeginErrorReadLine();
+                process.BeginOutputReadLine();
+                using (token.Register(() => Kill(process)))
+                {
+                    await exited.Task.ConfigureAwait(false);
+                }
+                process.WaitForExit();
+                token.ThrowIfCancellationRequested();
+            }
+            lock (log)
+            {
+                return log.ToString();
+            }
+        }
+
+        private static void Kill(Process process)
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill();
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        public static Task RunAsync(string ffmpeg, string input, string output, string arguments, Action<double> progress, CancellationToken token) =>
+            RunRawAsync(ffmpeg, $"-i \"{input}\" {arguments}", output, 0, progress, token);
+
+        /// <summary>
+        /// Runs ffmpeg with <paramref name="arguments"/> holding the inputs (<c>-i</c>) and encoding. Progress is
+        /// measured against <paramref name="outputSeconds"/>, or the first input's duration when that is 0.
+        /// </summary>
+        public static async Task RunRawAsync(string ffmpeg, string arguments, string output, double outputSeconds, Action<double> progress, CancellationToken token)
+        {
+            string args = $"-hide_banner -nostdin -y {arguments} -progress pipe:1 -nostats \"{output}\"";
             var info = new ProcessStartInfo(ffmpeg, args)
             {
                 UseShellExecute = false,
@@ -115,7 +260,7 @@ namespace Tamarillo.Engines
                 StandardErrorEncoding = Encoding.UTF8,
             };
 
-            double duration = 0;
+            double duration = outputSeconds;
             var tail = new Queue<string>();
             var exited = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
             using (var process = new Process { StartInfo = info, EnableRaisingEvents = true })
@@ -167,19 +312,7 @@ namespace Tamarillo.Engines
                 process.BeginErrorReadLine();
                 process.BeginOutputReadLine();
 
-                using (token.Register(() =>
-                {
-                    try
-                    {
-                        if (!process.HasExited)
-                        {
-                            process.Kill();
-                        }
-                    }
-                    catch
-                    {
-                    }
-                }))
+                using (token.Register(() => Kill(process)))
                 {
                     await exited.Task.ConfigureAwait(false);
                 }

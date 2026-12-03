@@ -40,7 +40,7 @@
         <Setter Property="IsHitTestVisible" Value="False" />
     </Style>
 
-    <!-- ═══ Overlay card ═══ -->
+    <!-- ═══ Floating card (result pill, trim editor) ═══ -->
     <Style x:Key="Tama.Card" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource Brush.Surface2}" />
         <Setter Property="CornerRadius" Value="{StaticResource Radius.Lg}" />
@@ -49,10 +49,10 @@
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
-    <!-- Round icon button (36 px): dismiss check, cancel. Hover/press fade a tint layer; content is an IconView. -->
+    <!-- Round icon button (ring corner buttons, editor close). Hover/press fade a tint layer; content is an IconView. -->
     <Style x:Key="Tama.RoundButton" TargetType="Button">
-        <Setter Property="Width" Value="{StaticResource Overlay.Ring}" />
-        <Setter Property="Height" Value="{StaticResource Overlay.Ring}" />
+        <Setter Property="Width" Value="{StaticResource Ring.Button}" />
+        <Setter Property="Height" Value="{StaticResource Ring.Button}" />
         <Setter Property="Background" Value="{StaticResource Brush.Transparent}" />
         <Setter Property="Foreground" Value="{StaticResource Brush.Text.Secondary}" />
         <Setter Property="Cursor" Value="Hand" />

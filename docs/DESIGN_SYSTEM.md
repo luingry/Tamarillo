@@ -20,7 +20,8 @@ Sources: `src/Tamarillo/Theme/` — `Tokens.xaml` (merges the host tokens), `Ico
 | Radial geometry | `Radial.Hub 50` · `Radial.Inner 58` · `Radial.Outer 138` · `Radial.SubInner 146` · `Radial.SubOuter 198` · `Radial.ThirdInner 206` · `Radial.ThirdOuter 256` · `Radial.Gap 4` · `Radial.Corner 9` · `Radial.SubItemAngle 30` / `Radial.ThirdItemAngle 24` (max; long lists tighten to fit 210°) · `Radial.Margin 28` · `Radial.IconSize 22` · `Radial.SubIconSize 18` |
 | Motion | `Motion.Wheel.In 260ms` (with `Ease.Pop`) · `Motion.Wheel.Stagger 16ms` · `Motion.Wheel.Out 140ms` (`Ease.In`) · `Motion.Highlight 160ms` · `Motion.SubRing.In 220ms` · `Motion.Overlay.In 320ms` · `Motion.Overlay.Out 180ms` · `Motion.Check 420ms` |
 | Easing | `Ease.Pop` (BackEase out, amplitude 0.32: one small overshoot) · `Ease.In` |
-| Overlay | `Overlay.Width 360` · `Overlay.Ring 36` · `Overlay.RingStroke 3` |
+| Progress ring | `Ring.Size 63` (75% over the old 36 px disc) · `Ring.Stroke 4.5` · `Ring.Icon 20` · `Ring.Button 22` / `Ring.ButtonIcon 11` · `Ring.Margin 18` · `Ring.PillWidth 280` · `Ring.AutoDismiss 4s` / `.Failed 10s` / `.Instant 1.8s` · `Badge.Size 40` · `Badge.Visible 3s` |
+| Trim editor | `Trim.Width 600` · `Trim.PreviewHeight 300` · `Trim.StripHeight 56` · `Trim.Handle 12` · `Trim.FrameCount 10` · `Trim.PlusSize 26` · `Brush.Trim.Dim` (what will be cut) |
 | Icons | `Icon.Stroke 1.8` |
 
 ## Components (`Controls.xaml` + `Ui/`)
@@ -28,7 +29,9 @@ Sources: `src/Tamarillo/Theme/` — `Tokens.xaml` (merges the host tokens), `Ico
 | Component | Use |
 |---|---|
 | **Wheel** (`RadialWindow`) | Hub (thumbnail or kind icon + summary; while pointing, the full action sentence) · ring of ≤ 8 slots (icon + label, or a typographic badge for formats) · groups marked by a dot on the outer edge · sub-ring of ≤ 8 badges, or icons with their label below · a sub-ring item may itself be a group (dot on its outer edge): hovering it opens a third ring of ≤ 8 badges around it |
-| **Job card** (`JobCard`, `Tama.Card`) | Status disc (progress ring around the action icon → green ✓ / red alert, display only) · title (action → output name, opens it) · detail (current file "2 de 5" → output folder, reveals it) · corner × (cancels while running, closes when finished) · finished cards leave after `Overlay.AutoDismiss` (10 s), paused while hovered |
+| **Progress ring** (`ProgressRingWindow`) | Appears centred where the wheel was opened (rings already there push the next one aside) · ring fills around the action icon and the percentage (spins when the amount is unknown) · on hover, × (cancel) and − (minimize) on the top corners · drag anywhere to move · done: green ✓ disc (opens the output) + a `Tama.Card` pill with the output name (opens) and folder (reveals) · failed: alert disc + the reason · leaves after `Ring.AutoDismiss`, paused while hovered |
+| **Corner badge** (`CompletionBadgeWindow`) | A minimized job finished: green ✓ at the bottom-right of the work area (above the taskbar), `Chime` plays a soft G5 bell (~0.5 s, 20% level), visible `Badge.Visible`; click opens the output. A minimized job that fails restores its ring instead |
+| **Trim editor** (`TrimWindow`) | Preview (Media Foundation playback of the kept stretches back to back; ffmpeg still under the playhead when Windows cannot play the format) · film strip of ffmpeg frames · kept stretches outlined in accent with grip handles, the rest under `Brush.Trim.Dim` · drag handles / body, "+" on hover over a gap adds a stretch, × over a hovered stretch removes it · footer: "2 trechos · 0:43 de 1:35", Cancelar / Trim (host buttons). Esc, Space, Enter |
 | `Tama.RoundButton` | 36 px round button with animated hover/press tints |
 | `Tama.Link` | Text that acts (opacity dip on hover, no underline) |
 | `Tama.Text.HubTitle` / `HubCaption` / `Label` / `Badge` | Wheel typography: 12 semibold centered, 11 tertiary, 11 semibold, 13 bold display |
@@ -39,7 +42,7 @@ Sources: `src/Tamarillo/Theme/` — `Tokens.xaml` (merges the host tokens), `Ico
 
 24 × 24 grid, 2 px safe margin, **1.8 stroke** (scales with size), round caps and joins, no fills, one idea per icon. Same language as the host's catalog icons. Formats are never drawn as icons: they are typographic badges (`PNG`, `MP4`), which read faster and never lie about the format.
 
-Kinds: `Image Video Audio Document Pdf Table Slides Archive Folder Subtitles Code Files`. Actions: `Convert Resize Compress Rotate(Left|Right|180) Flip Merge Erase Text Scan Extract Zip Waveform Format Minify Gif`. Shell: `More Copy Link Name Terminal Reveal Pin Share Hash Clipboard`. States: `Check Close Alert Cancel`.
+Kinds: `Image Video Audio Document Pdf Table Slides Archive Folder Subtitles Code Files`. Actions: `Convert Resize Compress Rotate Rotate(90|180|270) Flip Trim Merge Erase Text Scan Extract Zip Waveform Format Minify Gif`. Shell: `More Copy Link Name Terminal Reveal Pin Share Hash Clipboard`. States: `Check Close Alert Cancel Minimize Plus Play Pause`. The rotation presets share one drawing: a tick at 12 o'clock, a clockwise arrow sweeping exactly the angle, dots for the rest of the circle.
 
 ## Interaction
 

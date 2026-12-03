@@ -33,13 +33,14 @@ namespace Tamarillo.Jobs
         /// <summary>An instant action finished: message (or error) for a short confirmation. UI thread.</summary>
         public event Action<Job> InstantFinished;
 
-        public void Run(MenuNode node, FileSet files)
+        /// <summary>Runs <paramref name="node"/>'s action; its progress ring appears at <paramref name="anchor"/> (physical pixels).</summary>
+        internal void Run(MenuNode node, FileSet files, Native.NativeMethods.POINT anchor)
         {
             if (node?.Operation == null || files == null || files.Count == 0)
             {
                 return;
             }
-            var job = new Job(node, files);
+            var job = new Job(node, files) { Anchor = anchor };
             if (node.Operation.IsInstant)
             {
                 RunInstant(job);

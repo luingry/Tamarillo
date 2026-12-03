@@ -89,6 +89,19 @@
     <Color x:Key="Color.Trim.Dim">#B3000000</Color>
     <SolidColorBrush x:Key="Brush.Trim.Dim" Color="{StaticResource Color.Trim.Dim}" po:Freeze="True" />
 
+    <!-- ═══ Crop editor ═══ -->
+    <sys:Double x:Key="Crop.StageWidth">600</sys:Double>
+    <sys:Double x:Key="Crop.StageHeight">380</sys:Double>
+    <sys:Double x:Key="Crop.Handle">10</sys:Double>
+    <sys:Double x:Key="Crop.Border">2</sys:Double>
+    <sys:Double x:Key="Crop.MaxZoom">12</sys:Double>
+    <sys:Double x:Key="Crop.ZoomStep">1.2</sys:Double>
+    <sys:Double x:Key="Crop.ScrubHeight">6</sys:Double>
+    <Color x:Key="Color.Crop.Dim">#A6000000</Color>
+    <Color x:Key="Color.Crop.Guide">#59FFFFFF</Color>
+    <SolidColorBrush x:Key="Brush.Crop.Dim" Color="{StaticResource Color.Crop.Dim}" po:Freeze="True" />
+    <SolidColorBrush x:Key="Brush.Crop.Guide" Color="{StaticResource Color.Crop.Guide}" po:Freeze="True" />
+
     <!-- Icon pens: every Tamarillo icon is a 24-grid stroke drawn with one of these. -->
     <sys:Double x:Key="Icon.Stroke">1.8</sys:Double>
 </ResourceDictionary>

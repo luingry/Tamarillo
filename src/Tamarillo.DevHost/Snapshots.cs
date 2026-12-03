@@ -103,6 +103,22 @@ namespace Tamarillo.DevHost
             Render(trim, Path.Combine(output, "trim.png"), desktop);
             trim.Close();
 
+            // Crop editor on a real image: loads it, 16:9 locked, area moved off-centre.
+            var crop = new CropWindow(photo, controller.Capabilities.Ffmpeg, false);
+            crop.ShowNear(screen);
+            Pump(TimeSpan.FromMilliseconds(1500));
+            crop.SetRatio(16.0 / 9);
+            Rect whole = crop.AreaPixels;
+            crop.SetArea(new Rect(whole.Width * 0.15, whole.Height * 0.2, whole.Width * 0.6, whole.Height * 0.6));
+            Pump(TimeSpan.FromMilliseconds(500));
+            Console.WriteLine($"Crop: area={crop.Area}");
+            Render(crop, Path.Combine(output, "crop.png"), desktop);
+            // Zoomed in around the area's corner (mouse wheel).
+            crop.ZoomAt(new Point(200, 150), 2.4);
+            Pump(TimeSpan.FromMilliseconds(300));
+            Render(crop, Path.Combine(output, "crop-zoom.png"), desktop);
+            crop.Close();
+
             // Trim editor on a real clip (ffmpeg makes it): probe, Media Foundation preview, film strip.
             if (controller.Capabilities.HasFfmpeg)
             {
@@ -145,6 +161,23 @@ namespace Tamarillo.DevHost
                 Pump(TimeSpan.FromMilliseconds(4000));
                 Render(portrait, Path.Combine(output, "trim-portrait.png"), desktop);
                 portrait.Close();
+
+                // Crop editor on the clip: Media Foundation preview with play/pause and the position bar.
+                var videoCrop = new CropWindow(clip, controller.Capabilities.Ffmpeg, true);
+                videoCrop.ShowNear(screen);
+                Pump(TimeSpan.FromMilliseconds(4000));
+                videoCrop.SetArea(new Rect(160, 60, 320, 240));
+                Pump(TimeSpan.FromMilliseconds(500));
+                Console.WriteLine($"Video crop: area={videoCrop.Area}");
+                Render(videoCrop, Path.Combine(output, "crop-video.png"), desktop);
+                videoCrop.Close();
+
+                // Phone portrait crop: the preview must stand upright and fill the area like the still.
+                var portraitCrop = new CropWindow(phone, controller.Capabilities.Ffmpeg, true);
+                portraitCrop.ShowNear(screen);
+                Pump(TimeSpan.FromMilliseconds(4000));
+                Render(portraitCrop, Path.Combine(output, "crop-portrait.png"), desktop);
+                portraitCrop.Close();
             }
 
             // Pages

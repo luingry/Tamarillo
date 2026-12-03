@@ -1,6 +1,6 @@
 {
   "id": "tamarillo",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "entryAssembly": "Tamarillo.Module.dll",
   "entryType": "Tamarillo.TamarilloModule",
   "sdkVersion": 1,
@@ -8,6 +8,13 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.6.0",
+      "notes": [
+        "Crop images and videos (videos need FFmpeg): drag the area or its handles, Alt + drag to draw a new one, lock 1:1, 4:3, 16:9 and other ratios, zoom with the mouse wheel; videos play and pause in the editor.",
+        "For one image, \"PDF\" now lives in Convert; the wheel slot goes to Crop."
+      ]
+    },
     {
       "version": "0.5.2",
       "notes": [

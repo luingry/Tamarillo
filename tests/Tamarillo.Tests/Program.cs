@@ -41,6 +41,7 @@ namespace Tamarillo.Tests
                 Run("Video wheel: trim and rotation presets; image presets by degrees", VideoMenus);
                 Run("Trim ranges, ffmpeg arguments, banner parsing and chime", TrimModel);
                 Run("Video rotate 90° and trim two stretches (when ffmpeg is installed)", VideoRotateAndTrim);
+                Run("Crop: area model, editor geometry, image and video crops", Crop);
                 Run("Subtitles SRT → VTT → SRT keep timing", Subtitles);
                 Run("CSV ⇄ JSON keep data; JSON format/minify keep numbers", Data);
                 Run("Text → DOCX → text", Docx);
@@ -400,19 +401,28 @@ namespace Tamarillo.Tests
             IReadOnlyList<MenuNode> video = MenuBuilder.Build(clip, Capabilities.Everything, host);
             Assert(video.Count <= MenuBuilder.MaxSlots && video.Any(n => n.Id == "trim" && !n.IsGroup && n.Operation.IsInstant), "trim opens an editor");
             MenuNode rotate = video.First(n => n.Id == "rotate");
+            Assert(video.Any(n => n.Id == "crop" && !n.IsGroup && n.Operation.IsInstant && n.Icon == "Icon.Crop"), "crop opens an editor");
             Assert(rotate.Children.Select(c => c.Id).SequenceEqual(new[] { "rotate-90", "rotate-180", "rotate-270" }), "video rotation presets");
             Assert(rotate.Children.Select(c => ((VideoRotateOperation)c.Operation).Degrees).SequenceEqual(new[] { 90, 180, 270 }), "degrees");
             Assert(rotate.Children.Select(c => c.Icon).SequenceEqual(new[] { "Icon.Rotate90", "Icon.Rotate180", "Icon.Rotate270" }), "one arrow per angle");
             IReadOnlyList<MenuNode> noFfmpeg = MenuBuilder.Build(clip, Capabilities.Baseline, host);
-            Assert(noFfmpeg.All(n => n.Id != "trim" && n.Id != "rotate"), "trim and rotate need ffmpeg");
+            Assert(noFfmpeg.All(n => n.Id != "trim" && n.Id != "rotate" && n.Id != "crop"), "trim, rotate and video crop need ffmpeg");
             Assert(MenuBuilder.Build(FileSet.Virtual(@"C:\v\a.mp4", @"C:\v\b.mp4"), Capabilities.Everything, host).All(n => n.Id != "trim"), "trim is for one video");
 
             IReadOnlyList<MenuNode> image = MenuBuilder.Build(FileSet.Virtual(@"C:\a\1.jpg"), Capabilities.Everything, host);
+            Assert(image.Count <= MenuBuilder.MaxSlots && image.Last().Id == "more", "image wheel keeps Mais");
+            Assert(image.Any(n => n.Id == "crop") && image.All(n => n.Id != "pdf"), "one image: crop takes the PDF slot");
+            Assert(image.First(n => n.Id == "convert").Children.Any(c => c.Id == "to-pdf"), "PDF still in Converter");
+            Assert(MenuBuilder.Build(FileSet.Virtual(@"C:\a\1.png"), Capabilities.Baseline, host).Any(n => n.Id == "crop"), "image crop needs no ffmpeg");
+            IReadOnlyList<MenuNode> pair = MenuBuilder.Build(FileSet.Virtual(@"C:\a\1.jpg", @"C:\a\2.jpg"), Capabilities.Everything, host);
+            Assert(pair.All(n => n.Id != "crop") && pair.Any(n => n.Id == "pdf"), "many images: PDF merge, no crop");
+            List<string> imageCatalog = MenuBuilder.Catalog(host).First(s => s.Key == "image").Entries.Select(e => e.Key).ToList();
+            Assert(imageCatalog.Contains("image/crop") && imageCatalog.Contains("image/pdf"), "catalog lists crop and the PDF merge");
             List<MenuNode> imageRotate = image.First(n => n.Id == "rotate").Children.ToList();
             Assert(imageRotate.Select(c => c.Label).SequenceEqual(new[] { "90°", "180°", "270°", "Espelhar" }), "image presets in degree order");
             Assert(imageRotate.Take(3).Select(c => c.Id).SequenceEqual(new[] { "rotate-right", "rotate-180", "rotate-left" }), "settings keys kept");
             List<string> catalog = MenuBuilder.Catalog(host).First(s => s.Key == "video").Entries.Select(e => e.Key).ToList();
-            Assert(catalog.Contains("video/trim") && catalog.Contains("video/rotate"), "catalog lists trim and rotate");
+            Assert(catalog.Contains("video/trim") && catalog.Contains("video/rotate") && catalog.Contains("video/crop"), "catalog lists trim, rotate and crop");
 
             // Theme keys the menu names exist. pack://application needs an Application in this process.
             if (Application.Current == null)
@@ -420,7 +430,7 @@ namespace Tamarillo.Tests
                 _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             }
             var icons = new ResourceDictionary { Source = new Uri("pack://application:,,,/Tamarillo.Module;component/Theme/Icons.xaml") };
-            foreach (string icon in new[] { "Icon.Rotate90", "Icon.Rotate180", "Icon.Rotate270", "Icon.Trim", "Icon.Plus", "Icon.Minimize", "Icon.Play", "Icon.Pause" })
+            foreach (string icon in new[] { "Icon.Rotate90", "Icon.Rotate180", "Icon.Rotate270", "Icon.Trim", "Icon.Crop", "Icon.Plus", "Icon.Minimize", "Icon.Play", "Icon.Pause" })
             {
                 Assert(icons[icon] is Geometry geometry && !geometry.IsEmpty(), "icon " + icon);
             }
@@ -531,6 +541,76 @@ namespace Tamarillo.Tests
 
             byte[] frame = FfmpegEngine.FrameAsync(_caps.Ffmpeg, clip, 1, 56, CancellationToken.None).GetAwaiter().GetResult();
             Assert(frame != null && frame.Length > 100 && frame[0] == 0xFF && frame[1] == 0xD8, "filmstrip frame is a JPEG");
+        }
+
+        private static void Crop()
+        {
+            // Area model: fractions → pixels, inside the picture, even for video.
+            var area = new CropRect(0.25, 0.1, 0.5, 0.5);
+            PixelRect odd = area.ToPixels(401, 301, even: false);
+            Assert(odd.X == 100 && odd.Y == 30 && odd.Width == 200 && odd.Height == 150, "pixels: " + odd);
+            PixelRect even = area.ToPixels(401, 301, even: true);
+            Assert(even.X % 2 == 0 && even.Y % 2 == 0 && even.Width % 2 == 0 && even.Height % 2 == 0 && even.X + even.Width <= 401 && even.Y + even.Height <= 301, "even: " + even);
+            PixelRect edge = new CropRect(0.99, 0.99, 0.5, 0.5).ToPixels(100, 100, even: true);
+            Assert(edge.X + edge.Width <= 100 && edge.Width >= 2 && edge.Height >= 2, "clipped at the edge: " + edge);
+            Assert(CropRect.Full.IsFull && !area.IsFull, "full");
+            Throws<ArgumentException>(() => new ImageCropOperation(new CropRect(0.5, 0.5, 0, 0)), "needs an area");
+            string args = FfmpegEngine.CropArguments(new PixelRect(10, 20, 300, 200), Capabilities.Everything);
+            Assert(args.Contains("crop=300:200:10:20") && args.Contains("-pix_fmt yuv420p"), "crop filter: " + args);
+
+            // Editor geometry, without showing the window.
+            if (Application.Current == null)
+            {
+                _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            }
+            var editor = new CropWindow(@"C:\a\1.jpg", null, false);
+            editor.SetSource(null, 1000, 500);
+            Assert(editor.Area.IsFull, "starts with everything kept");
+            editor.SetArea(editor.Create(new Point(100, 100), new Point(50, 300)));
+            Rect drawn = editor.AreaPixels;
+            Assert(drawn.X == 50 && drawn.Y == 100 && drawn.Width == 50 && drawn.Height == 200, "Alt+drag draws from the anchor either way: " + drawn);
+            editor.SetRatio(1);
+            Rect square = editor.AreaPixels;
+            Assert(Math.Abs(square.Width - square.Height) < 1e-6 && Math.Abs(square.Height - 500) < 1e-6, "1:1 takes the largest square: " + square);
+            Rect grown = editor.Resize(new Rect(100, 100, 200, 200), 1, 1, new Point(900, 350));
+            Assert(Math.Abs(grown.Width - grown.Height) < 1e-6 && grown.Bottom <= 500 + 1e-6 && grown.X == 100, "corner keeps the ratio and the picture: " + grown);
+            Rect side = editor.Resize(new Rect(100, 100, 200, 200), 1, 0, new Point(400, 0));
+            Assert(Math.Abs(side.Width - 300) < 1e-6 && Math.Abs(side.Height - 300) < 1e-6 && Math.Abs(side.Y + side.Height / 2 - 200) < 1e-6, "edge grows around the centre: " + side);
+            editor.SetRatio(0);
+            Rect free = editor.Resize(new Rect(100, 100, 200, 200), -1, 0, new Point(-50, 0));
+            Assert(free.X == 0 && free.Width == 300 && free.Height == 200, "free edge clamps to the picture: " + free);
+            editor.ZoomAt(new Point(300, 190), 2);
+            Assert(Math.Abs(editor.Zoom - 2) < 1e-6, "wheel zoom");
+            editor.ZoomAt(new Point(300, 190), 100);
+            Assert(editor.Zoom <= 12 + 1e-6, "zoom capped");
+            editor.ResetView();
+            Assert(editor.Zoom == 1, "0 fits again");
+            editor.Close();
+
+            // Image crop at full resolution, same format.
+            string jpg = WriteImage(Path.Combine(Folder("crop"), "foto.jpg"), 400, 300, alpha: false);
+            string cropped = RunSingle(new ImageCropOperation(new CropRect(0.25, 0, 0.5, 0.5)), jpg);
+            BitmapSource c = Decode(cropped);
+            Assert(Path.GetFileName(cropped) == "foto (crop).jpg" && c.PixelWidth == 200 && c.PixelHeight == 150, $"image crop {c.PixelWidth}x{c.PixelHeight}");
+
+            if (!_caps.HasFfmpeg)
+            {
+                Console.WriteLine("        (video skipped: no ffmpeg)");
+                return;
+            }
+            string clip = Path.Combine(Folder("crop"), "clip.mp4");
+            System.Diagnostics.Process maker = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_caps.Ffmpeg,
+                $"-hide_banner -nostdin -y -f lavfi -i testsrc=size=320x180:rate=25:duration=2 -f lavfi -i sine=frequency=440:duration=2 -shortest -c:v mpeg4 -c:a aac \"{clip}\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+            });
+            maker.StandardError.ReadToEnd();
+            maker.WaitForExit();
+            string video = RunSingle(new VideoCropOperation(new CropRect(0.5, 0.5, 0.5, 0.5)), clip);
+            MediaInfo info = FfmpegEngine.ProbeAsync(_caps.Ffmpeg, video, CancellationToken.None).GetAwaiter().GetResult();
+            Assert(Path.GetFileName(video) == "clip (crop).mp4" && info.Width == 160 && info.Height == 90 && info.HasAudio, $"video crop {info.Width}x{info.Height}");
         }
 
         private static void Hash()
@@ -743,6 +823,10 @@ namespace Tamarillo.Tests
             }
 
             public void OpenTrim(string path)
+            {
+            }
+
+            public void OpenCrop(string path)
             {
             }
         }

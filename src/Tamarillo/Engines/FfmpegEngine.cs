@@ -111,6 +111,13 @@ namespace Tamarillo.Engines
         }
 
         /// <summary>
+        /// Keeps <paramref name="area"/> of the upright picture (ffmpeg applies a phone's rotation tag before the
+        /// filter, so the area is in display coordinates), re-encoded to H.264/AAC MP4.
+        /// </summary>
+        public static string CropArguments(PixelRect area, Capabilities caps) =>
+            $"-vf \"crop={area.Width}:{area.Height}:{area.X}:{area.Y}\" " + H264(caps, VideoProfile.None, 0) + " -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart";
+
+        /// <summary>
         /// Inputs and encoding for keeping <paramref name="ranges"/> of one video, joined in order. Each range is
         /// its own input seeked with <c>-ss</c>/<c>-t</c> (fast, and frame-accurate when re-encoding), so only the
         /// kept stretches are decoded; two or more are joined with the concat filter.

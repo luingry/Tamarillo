@@ -37,6 +37,7 @@ namespace Tamarillo
         private readonly List<ProgressRingWindow> _rings = new List<ProgressRingWindow>();
         private CompletionBadgeWindow _badge;
         private TrimWindow _trim;
+        private CropWindow _crop;
         private volatile Capabilities _capabilities = Capabilities.Baseline;
         private bool _started;
         private bool _chordHeld;
@@ -152,6 +153,8 @@ namespace Tamarillo
             _wheel = null;
             _badge = null;
             _trim = null;
+            _crop?.Close();
+            _crop = null;
         }
 
         // ═══ Progress ═══
@@ -332,6 +335,34 @@ namespace Tamarillo
                 }
             };
             _trim = editor;
+            editor.ShowNear(anchor);
+        }
+
+        /// <summary>Crop editor at the wheel's spot; its "Crop" runs the job, whose ring appears there too.</summary>
+        public void OpenCrop(string path)
+        {
+            bool video = FileSet.FromPaths(new[] { path }).Kind == FileKind.Video;
+            string ffmpeg = _capabilities.Ffmpeg;
+            if (video && ffmpeg == null)
+            {
+                return;
+            }
+            _crop?.Close();
+            NativeMethods.POINT anchor = Wheel.Origin;
+            var editor = new CropWindow(path, ffmpeg, video);
+            editor.Cropped += area => _jobs.Run(
+                new MenuNode("crop", "Crop", video ? "Cortar uma área do vídeo" : "Cortar uma área da imagem", "Icon.Crop",
+                    video ? (Operation)new VideoCropOperation(area) : new ImageCropOperation(area)),
+                FileSet.FromPaths(new[] { path }),
+                anchor);
+            editor.Closed += (s, e) =>
+            {
+                if (_crop == editor)
+                {
+                    _crop = null;
+                }
+            };
+            _crop = editor;
             editor.ShowNear(anchor);
         }
 

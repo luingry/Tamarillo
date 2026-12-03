@@ -968,9 +968,15 @@ namespace Tamarillo.Ui
 
         private void OnStageWheel(object sender, MouseWheelEventArgs e)
         {
-            ZoomAt(e.GetPosition(_stage), e.Delta > 0 ? _zoomStep : 1 / _zoomStep);
+            ZoomAt(e.GetPosition(_stage), WheelFactor(e.Delta, _zoomStep));
             e.Handled = true;
         }
+
+        /// <summary>
+        /// Zoom factor for a wheel delta, proportional to it: one notch (120) is one step whether it arrives
+        /// whole or, from smooth-scrolling tools and precision touchpads, as many small fractions.
+        /// </summary>
+        internal static double WheelFactor(int delta, double step) => Math.Pow(step, delta / 120.0);
 
         private void RefreshCursor()
         {

@@ -74,3 +74,8 @@
 
 - Cause: WPF's `MediaElement` ignores the rotation phones store in the file (display matrix / `rotate` tag); ffmpeg (film strip, outputs) applies it.
 - Solution: `MediaInfo.Rotation` (clockwise, from the banner: `rotate` tag is clockwise, `displaymatrix` is counter-clockwise) and a `LayoutTransform` on the preview, added only when the player's frames aren't already upright (`TrimWindow.PreviewRotation`).
+
+## 2026-12-03 — Crop zoom jumps many pixels with SmoothMice (smooth scrolling)
+
+- Cause: the wheel handler applied a full zoom step per `MouseWheel` event, assuming one event = one notch (±120). SmoothMice (and precision touchpads) split a notch into many small deltas every few ms, so each fraction zoomed a whole step.
+- Solution: zoom by `step ^ (delta / 120)` (`CropWindow.WheelFactor`), so the total per notch is the same however it arrives. Never treat a wheel event as a notch: always scale by `Delta / 120`.

@@ -1,6 +1,6 @@
 {
   "id": "tamarillo",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "entryAssembly": "Tamarillo.Module.dll",
   "entryType": "Tamarillo.TamarilloModule",
   "sdkVersion": 1,
@@ -8,6 +8,12 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.6.1",
+      "notes": [
+        "Crop: wheel zoom follows smooth scrolling (SmoothMice, precision touchpads) gradually instead of jumping a full step per event."
+      ]
+    },
     {
       "version": "0.6.0",
       "notes": [

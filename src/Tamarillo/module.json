@@ -1,6 +1,6 @@
 {
   "id": "tamarillo",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "entryAssembly": "Tamarillo.Module.dll",
   "entryType": "Tamarillo.TamarilloModule",
   "sdkVersion": 1,
@@ -8,6 +8,12 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.5.2",
+      "notes": [
+        "Trim: play loops through the marked stretches until paused."
+      ]
+    },
     {
       "version": "0.5.1",
       "notes": [

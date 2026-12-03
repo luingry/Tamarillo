@@ -457,6 +457,11 @@ namespace Tamarillo.Tests
                 "  Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, stereo, fltp, 128 kb/s\n");
             Assert(Math.Abs(info.Duration - 62.5) < 1e-6 && info.HasVideo && info.HasAudio, "banner parsed");
             Assert(info.Width == 1080 && info.Height == 1920, "rotation swaps the display size");
+            Assert(info.Rotation == 90, "displaymatrix -90 = turn 90° clockwise");
+            Assert(MediaInfo.Parse("  Stream #0:0: Video: h264, yuv420p, 1920x1080\n      rotate          : 270\n").Rotation == 270, "old rotate tag is clockwise");
+            Assert(TrimWindow.PreviewRotation(info, 1920, 1080) == 90, "player ignoring the tag gets turned");
+            Assert(TrimWindow.PreviewRotation(info, 1080, 1920) == 0, "player already upright is not turned twice");
+            Assert(TrimWindow.PreviewRotation(MediaInfo.Parse("  Stream #0:0: Video: h264, 640x360\n"), 640, 360) == 0, "no tag, no turn");
             Assert(!MediaInfo.Parse("  Duration: 00:00:03.00\n  Stream #0:0: Video: gif, bgra, 33x21, 10 fps\n").HasAudio, "no audio");
 
             byte[] wave = Chime.Wave();
@@ -502,6 +507,27 @@ namespace Tamarillo.Tests
             MediaInfo cut = FfmpegEngine.ProbeAsync(_caps.Ffmpeg, trimmed, CancellationToken.None).GetAwaiter().GetResult();
             Assert(Math.Abs(cut.Duration - 2) < 0.25 && cut.HasAudio && cut.Width == 320, "two stretches joined: " + cut.Duration);
             Assert(Path.GetFileName(trimmed) == "clip (trim).mp4", "trim name");
+
+            // Phone-style portrait: landscape frames plus a rotation tag (ffmpeg 6.1+ can write one).
+            string portrait = Path.Combine(Folder("video"), "phone.mp4");
+            System.Diagnostics.Process tagger = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_caps.Ffmpeg,
+                $"-hide_banner -nostdin -y -display_rotation 270 -i \"{clip}\" -c copy \"{portrait}\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+            });
+            tagger.StandardError.ReadToEnd();
+            tagger.WaitForExit();
+            if (tagger.ExitCode == 0)
+            {
+                MediaInfo phone = FfmpegEngine.ProbeAsync(_caps.Ffmpeg, portrait, CancellationToken.None).GetAwaiter().GetResult();
+                Assert(phone.Rotation == 90 && phone.Width == 180 && phone.Height == 320, $"portrait tag read: {phone.Rotation}° {phone.Width}x{phone.Height}");
+                Assert(TrimWindow.PreviewRotation(phone, 320, 180) == 90, "preview turns a landscape-decoded portrait upright");
+                string upright = RunSingle(new VideoTrimOperation(new[] { new TimeRange(0, 1) }), portrait);
+                MediaInfo kept = FfmpegEngine.ProbeAsync(_caps.Ffmpeg, upright, CancellationToken.None).GetAwaiter().GetResult();
+                Assert(kept.Width == 180 && kept.Height == 320, "trimmed portrait stays portrait");
+            }
 
             byte[] frame = FfmpegEngine.FrameAsync(_caps.Ffmpeg, clip, 1, 56, CancellationToken.None).GetAwaiter().GetResult();
             Assert(frame != null && frame.Length > 100 && frame[0] == 0xFF && frame[1] == 0xD8, "filmstrip frame is a JPEG");

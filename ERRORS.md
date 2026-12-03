@@ -69,3 +69,8 @@
 
 - Cause: `LoadAsync` was started from code with no `SynchronizationContext` (DevHost snapshots run before the dispatcher loop), so `ConfigureAwait(true)` resumed on the thread pool and touched WPF objects there.
 - Solution: start async UI loading from `Dispatcher.BeginInvoke`, which guarantees a `DispatcherSynchronizationContext` whoever opens the window.
+
+## 2026-12-03 — Trim preview shows phone portrait videos lying down
+
+- Cause: WPF's `MediaElement` ignores the rotation phones store in the file (display matrix / `rotate` tag); ffmpeg (film strip, outputs) applies it.
+- Solution: `MediaInfo.Rotation` (clockwise, from the banner: `rotate` tag is clockwise, `displaymatrix` is counter-clockwise) and a `LayoutTransform` on the preview, added only when the player's frames aren't already upright (`TrimWindow.PreviewRotation`).

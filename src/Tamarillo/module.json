@@ -1,6 +1,6 @@
 {
   "id": "tamarillo",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "entryAssembly": "Tamarillo.Module.dll",
   "entryType": "Tamarillo.TamarilloModule",
   "sdkVersion": 1,
@@ -8,6 +8,12 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.5.1",
+      "notes": [
+        "Trim: portrait videos from phones keep their orientation in the preview."
+      ]
+    },
     {
       "version": "0.5.0",
       "notes": [

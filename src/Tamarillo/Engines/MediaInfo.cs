@@ -46,6 +46,9 @@ namespace Tamarillo.Engines
 
         public int Height { get; private set; }
 
+        /// <summary>Clockwise turn (0, 90, 180, 270) players must apply to show the frames upright (phone videos).</summary>
+        public int Rotation { get; private set; }
+
         public bool HasVideo { get; private set; }
 
         public bool HasAudio { get; private set; }
@@ -74,7 +77,14 @@ namespace Tamarillo.Engines
                 info.Width = int.Parse(video.Groups[1].Value, CultureInfo.InvariantCulture);
                 info.Height = int.Parse(video.Groups[2].Value, CultureInfo.InvariantCulture);
                 Match rotate = RotatePattern.Match(banner);
-                if (rotate.Success && Math.Abs(Math.Abs(double.Parse(rotate.Groups[1].Value, CultureInfo.InvariantCulture)) % 180 - 90) < 1)
+                if (rotate.Success)
+                {
+                    // "rotate: 90" (old tag) is clockwise; "displaymatrix: rotation of -90" is counter-clockwise.
+                    double value = double.Parse(rotate.Groups[1].Value, CultureInfo.InvariantCulture);
+                    double clockwise = rotate.Value.StartsWith("rotation", StringComparison.Ordinal) ? -value : value;
+                    info.Rotation = ((int)Math.Round(clockwise / 90) * 90 % 360 + 360) % 360;
+                }
+                if (info.Rotation == 90 || info.Rotation == 270)
                 {
                     int width = info.Width;
                     info.Width = info.Height;

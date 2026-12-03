@@ -12,7 +12,7 @@ A [SwissTechKnife](../SwissTechKnife) module for Windows, in the spirit of [Tang
 
 | Files | Wheel |
 |---|---|
-| Images | Converter (JPG, PNG, WebP*, HEIC*, AVIF*, TIFF, BMP, GIF, ICO, PDF) · Tamanho (50%, 25%, 4K, 1920, 1280, 640) · Comprimir · Girar/espelhar · PDF (merge) · Texto (OCR) · Metadados (lossless) |
+| Images | Converter (JPG, SVG traced, PNG, WebP*, HEIC*, AVIF*, TIFF, BMP, GIF, ICO, PDF) · Tamanho (50%, 25%, 4K, 1920, 1280, 640) · Comprimir · Girar/espelhar · PDF (merge) · Texto (OCR) · Metadados (lossless) |
 | Video | Converter (MP4, WMV; MOV, MKV, WebM, AVI, GIF*) · Áudio (MP3, M4A, WAV, FLAC*, Opus*) · Comprimir (1080p/720p/480p) |
 | Audio | Converter (MP3, M4A, WAV, FLAC, WMA; OGG, Opus, AIFF*) · Comprimir |
 | PDF | Imagens (PNG/JPG, 300 DPI) · Word* · Texto (OCR) |

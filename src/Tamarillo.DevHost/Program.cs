@@ -18,6 +18,17 @@ namespace Tamarillo.DevHost
                 return DragSelfTest.Source(args[source + 1]);
             }
 
+            int bench = Array.IndexOf(args, "--trace-bench");
+            if (bench >= 0)
+            {
+                return TraceBench.Bench(bench + 1 < args.Length ? args[bench + 1] : Path.Combine(Environment.CurrentDirectory, "trace-bench"));
+            }
+            int trace = Array.IndexOf(args, "--trace");
+            if (trace >= 0 && trace + 2 < args.Length)
+            {
+                return TraceBench.TraceFile(args[trace + 1], args[trace + 2], trace + 3 < args.Length ? args[trace + 3] : null);
+            }
+
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             // Exactly what the host does: its theme in the application resources, inherited by module pages.
             app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/SwissTechKnife.Sdk;component/Theme/Theme.xaml") });

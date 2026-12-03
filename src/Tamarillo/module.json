@@ -1,6 +1,6 @@
 {
   "id": "tamarillo",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "entryAssembly": "Tamarillo.Module.dll",
   "entryType": "Tamarillo.TamarilloModule",
   "sdkVersion": 1,
@@ -8,6 +8,13 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.7.0",
+      "notes": [
+        "Images: Converter → SVG traces the subject into a vector path: straight sides become exact lines, rounded corners and holes become true arcs, with no jagged edges.",
+        "SVG works on dark-on-light, light-on-dark, coloured and transparent images, and on blurry or upscaled ones; the shape keeps its colour."
+      ]
+    },
     {
       "version": "0.6.2",
       "notes": [

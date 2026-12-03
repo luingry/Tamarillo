@@ -114,6 +114,33 @@ namespace Tamarillo.Operations
             });
     }
 
+    /// <summary>
+    /// Traces one-colour artwork into an SVG outline: real lines and circular arcs where the drawing has them,
+    /// smooth curves elsewhere (see <see cref="VectorTracer"/>). The background stays transparent.
+    /// </summary>
+    internal sealed class ImageToSvgOperation : PerFileOperation
+    {
+        public override string Title => "Vetorizando para SVG";
+
+        protected override string TargetExtension(FileItem input) => "svg";
+
+        protected override Task TransformAsync(FileItem input, string output, OperationContext context, Action<double> progress) =>
+            StaWorker.Run(() =>
+            {
+                ImageEngine.Decoded image = ImageIo.Load(input.Path, context);
+                progress(0.2);
+                VectorMask mask = VectorMask.From(image.Bitmap, context.Token);
+                if (mask.IsEmpty)
+                {
+                    throw new OperationException("Não há uma forma para vetorizar: a imagem tem uma cor só.");
+                }
+                progress(0.4);
+                VectorTracer.Result result = VectorTracer.Trace(mask, context.Token);
+                context.Token.ThrowIfCancellationRequested();
+                File.WriteAllText(output, result.Svg, new System.Text.UTF8Encoding(false));
+            });
+    }
+
     internal enum ResizeKind
     {
         Scale,

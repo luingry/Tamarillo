@@ -307,6 +307,8 @@ namespace Tamarillo.Operations
                 }
                 formats.Add(Format(ext, op));
             }
+            // Second, so the sub-ring cap never drops it: tracing is not a re-encode and nothing else offers it.
+            formats.Insert(Math.Min(1, formats.Count), Action("to-svg", "SVG", "Vetorizar para SVG", "Icon.Convert", new ImageToSvgOperation(), "SVG"));
             if (files.AllExtensions("gif") && MediaConvertOperation.CanProduce("mp4", files, caps))
             {
                 // Animated GIFs play better (and weigh far less) as video; ffmpeg reads them, MF does not.

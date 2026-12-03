@@ -46,6 +46,7 @@ namespace Tamarillo.Tests
                 Run("CSV ⇄ JSON keep data; JSON format/minify keep numbers", Data);
                 Run("Text → DOCX → text", Docx);
                 Run("Image convert: JPG → PNG, PNG with alpha → JPG on white", ImageConvert);
+                Run("Image → SVG traces lines and arcs exactly", ImageToSvg);
                 Run("Image resize, rotate and ICO", ImageTransforms);
                 Run("Strip metadata is lossless and drops EXIF", StripMetadata);
                 Run("Images → PDF renders back through Windows.Data.Pdf", ImagesToPdf);
@@ -172,6 +173,7 @@ namespace Tamarillo.Tests
             Assert(MenuBuilder.Build(gif, Capabilities.Everything, host).First(n => n.Id == "convert").Children.Any(c => c.Id == "to-mp4"), "GIF → MP4 with ffmpeg");
             Assert(MenuBuilder.Build(gif, Capabilities.Baseline, host).First(n => n.Id == "convert").Children.All(c => c.Id != "to-mp4"), "no GIF → MP4 without ffmpeg");
             Assert(images[0].Children.All(c => c.Id != "to-mp4"), "MP4 only for GIFs");
+            Assert(images[0].Children.Any(c => c.Id == "to-svg"), "SVG tracing under Converter");
             IReadOnlyList<MenuNode> json = MenuBuilder.Build(FileSet.Virtual(@"C:\d\a.json"), _caps, host);
             Assert(json.Any(n => n.Id == "json-format") && json.Any(n => n.Id == "json-minify"), "JSON tools");
             Assert(MenuBuilder.Build(FileSet.Virtual(), _caps, host).Count == 0, "empty set");
@@ -192,6 +194,7 @@ namespace Tamarillo.Tests
             List<string> formats = image.Entries.First(e => e.Key == "image/convert").Children.Select(c => c.Key).ToList();
             Assert(formats.Contains("image/convert/to-jpg") && formats.Contains("image/convert/to-png") && formats.Contains("image/convert/to-avif"), "every image format");
             Assert(formats.IndexOf("image/convert/to-jpg") == 0, "merged variants keep their order");
+            Assert(formats.Contains("image/convert/to-svg"), "SVG in the catalog");
             Assert(formats.Contains("image/convert/to-mp4") && formats.Contains("image/convert/to-gif"), "GIF variant in the catalog");
             Assert(image.Entries.Any(e => e.Key == "image/more" && e.Children.Count == 0), "Mais is one switch per kind");
             List<string> files = catalog.First(s => s.Key == MenuBuilder.FilesSection).Entries.Select(e => e.Key).ToList();
@@ -258,6 +261,59 @@ namespace Tamarillo.Tests
             flat.CopyPixels(new Int32Rect(0, 0, 1, 1), pixel, 4, 0);
             Assert(pixel[0] > 240 && pixel[1] > 240 && pixel[2] > 240, "transparent corner becomes white, not black");
             Assert(File.ReadAllBytes(png).Length > 0 && File.Exists(png), "source untouched");
+        }
+
+        private static void ImageToSvg()
+        {
+            string dir = Folder("svg");
+            // Black rounded rectangle with a round hole on white, anti-aliased like any export.
+            const double w = 200, h = 120, r = 20, hole = 25;
+            var visual = new DrawingVisual();
+            using (DrawingContext dc = visual.RenderOpen())
+            {
+                dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, 280, 200));
+                var shape = new CombinedGeometry(GeometryCombineMode.Exclude,
+                    new RectangleGeometry(new Rect(40, 40, w, h), r, r),
+                    new EllipseGeometry(new Point(140, 100), hole, hole));
+                dc.DrawGeometry(Brushes.Black, null, shape);
+            }
+            var bitmap = new RenderTargetBitmap(280, 200, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            string png = Path.Combine(dir, "peca.png");
+            using (var stream = File.Create(png))
+            {
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                encoder.Save(stream);
+            }
+            string svg = RunSingle(new ImageToSvgOperation(), png);
+            Assert(svg.EndsWith("peca.svg"), "named after the source");
+            string text = File.ReadAllText(svg);
+            System.Text.RegularExpressions.Match d = System.Text.RegularExpressions.Regex.Match(text, " d=\"([^\"]+)\"");
+            Assert(text.Contains("fill=\"#000000\"") && d.Success, "one black path");
+            string data = d.Groups[1].Value;
+            Assert(data.Contains("A") && data.Contains("H") && data.Contains("V") && !data.Contains("C"), "straight sides and true arcs, no curve fallback");
+            System.Windows.Media.Geometry traced = System.Windows.Media.Geometry.Parse("F0 " + data);
+            double expected = w * h - (4 - Math.PI) * r * r - Math.PI * hole * hole;
+            Assert(Math.Abs(traced.GetArea() - expected) < expected * 0.003, "area within 0.3%: " + traced.GetArea() + " vs " + expected);
+            Rect bounds = traced.Bounds;
+            Assert(Math.Abs(bounds.Left - 40) < 0.2 && Math.Abs(bounds.Right - 240) < 0.2 && Math.Abs(bounds.Top - 40) < 0.2 && Math.Abs(bounds.Bottom - 160) < 0.2, "edges sub-pixel exact: " + bounds);
+
+            string blank = Path.Combine(dir, "branco.png");
+            WriteSolid(blank, Colors.White);
+            Throws<OperationException>(() => Execute(new ImageToSvgOperation(), blank), "one colour has no shape");
+        }
+
+        private static void WriteSolid(string path, Color color)
+        {
+            var bitmap = BitmapSource.Create(16, 16, 96, 96, PixelFormats.Bgra32, null,
+                Enumerable.Range(0, 16 * 16).SelectMany(_ => new[] { color.B, color.G, color.R, (byte)255 }).ToArray(), 16 * 4);
+            using (var stream = File.Create(path))
+            {
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                encoder.Save(stream);
+            }
         }
 
         private static void ImageTransforms()

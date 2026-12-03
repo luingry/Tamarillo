@@ -93,3 +93,13 @@
 - Cause: Windows' player seeks HEVC/4K slowly (decodes from the last keyframe, often seconds away). Right after a seek `MediaElement.Position` still reports the old place, so the loop clock saw "outside the stretch" and seeked again on every 33 ms tick — each new seek restarting the slow one.
 - Solution: (1) after a jump the clock ignores readings until the player arrives (or 700 ms pass); (2) for anything but H.264 ≤1080p (and ≤20 min), the preview plays a light copy made by ffmpeg in the background (≤540p H.264, keyframe every 15 frames, upright), with ffmpeg frames meanwhile; (3) paused seeks while dragging are coalesced to one per 45 ms.
 - Check: `Tamarillo.DevHost.exe --trim-check [video]` drags with the real mouse, presses Play and prints where the player went.
+
+## 2026-12-03 — Aliased test renders still came out anti-aliased (`RenderOptions.SetEdgeMode` ignored)
+
+- Cause: `RenderTargetBitmap` ignores `EdgeMode.Aliased` set on a `DrawingVisual`; the option is only honoured on a `DrawingGroup` inside the drawing.
+- Solution: draw into a `DrawingGroup`, call `RenderOptions.SetEdgeMode(group, EdgeMode.Aliased)` on it, then `dc.DrawDrawing(group)` (see `TraceBench`).
+
+## 2026-12-03 — SVG tracing: arcs flipped into near-full circles, or spikes at small glyph corners
+
+- Cause: after a corner was moved to the sides' intersection, the SVG arc's large-arc/sweep flags no longer described the fitted span; on thin strokes the corner reach crossed to the opposite edge.
+- Solution: `Faithful` checks the emitted arc (centre per SVG F.6.5) against the samples and rejects flipped spans; `TryCorner` validates both sides and `Plausible` requires partial coverage halfway to the new corner; reach and trim are capped by the contour size. Use `Tamarillo.DevHost.exe --trace-bench <dir>` to see the worst spot per scene before changing the tracer.

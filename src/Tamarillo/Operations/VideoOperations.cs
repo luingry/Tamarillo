@@ -37,6 +37,43 @@ namespace Tamarillo.Operations
         }
     }
 
+    /// <summary>Keeps one area of the picture (fractions of the upright frame), re-encoded to MP4.</summary>
+    internal sealed class VideoCropOperation : PerFileOperation
+    {
+        public VideoCropOperation(CropRect area)
+        {
+            if (area.Width <= 0 || area.Height <= 0)
+            {
+                throw new ArgumentException("Empty crop area.", nameof(area));
+            }
+            Area = area;
+        }
+
+        internal CropRect Area { get; }
+
+        public override string Title => "Cortando vídeo";
+
+        protected override string NameSuffix => " (crop)";
+
+        protected override string TargetExtension(FileItem input) => "mp4";
+
+        protected override async Task TransformAsync(FileItem input, string output, OperationContext context, Action<double> progress)
+        {
+            Capabilities caps = context.Capabilities;
+            if (!caps.HasFfmpeg)
+            {
+                throw new OperationException("Instale o FFmpeg para cortar vídeos.");
+            }
+            MediaInfo info = await FfmpegEngine.ProbeAsync(caps.Ffmpeg, input.Path, context.Token).ConfigureAwait(false);
+            if (!info.HasVideo || info.Width < 2 || info.Height < 2)
+            {
+                throw new OperationException("O FFmpeg não encontrou vídeo neste arquivo.");
+            }
+            PixelRect pixels = Area.ToPixels(info.Width, info.Height, even: true);
+            await FfmpegEngine.RunAsync(caps.Ffmpeg, input.Path, output, FfmpegEngine.CropArguments(pixels, caps), progress, context.Token).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>Keeps the chosen stretches of one video and joins them, in order, into one MP4.</summary>
     internal sealed class VideoTrimOperation : PerFileOperation
     {

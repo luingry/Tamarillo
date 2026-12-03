@@ -210,6 +210,39 @@ namespace Tamarillo.Operations
             });
     }
 
+    /// <summary>Keeps one area of the upright image (fractions), at full resolution, in the same format.</summary>
+    internal sealed class ImageCropOperation : PerFileOperation
+    {
+        public ImageCropOperation(CropRect area)
+        {
+            if (area.Width <= 0 || area.Height <= 0)
+            {
+                throw new ArgumentException("Empty crop area.", nameof(area));
+            }
+            Area = area;
+        }
+
+        internal CropRect Area { get; }
+
+        public override string Title => "Cortando imagem";
+
+        protected override string NameSuffix => " (crop)";
+
+        protected override string TargetExtension(FileItem input) => ImageIo.SameFormat(input, Capabilities.Baseline);
+
+        protected override Task TransformAsync(FileItem input, string output, OperationContext context, Action<double> progress) =>
+            StaWorker.Run(() =>
+            {
+                BitmapSource bitmap = ImageIo.Load(input.Path, context).Bitmap;
+                PixelRect area = Area.ToPixels(bitmap.PixelWidth, bitmap.PixelHeight, even: false);
+                var cropped = new CroppedBitmap(bitmap, new System.Windows.Int32Rect(area.X, area.Y, area.Width, area.Height));
+                cropped.Freeze();
+                progress(0.5);
+                context.Token.ThrowIfCancellationRequested();
+                ImageIo.Save(cropped, output, ImageIo.SameFormat(input, context.Capabilities), context, 95);
+            });
+    }
+
     /// <summary>
     /// Removes EXIF/XMP/IPTC/comments. JPEG and PNG are rewritten segment by segment without re-encoding
     /// (lossless); a rotated JPEG gets the rotation baked in first so it still displays upright.

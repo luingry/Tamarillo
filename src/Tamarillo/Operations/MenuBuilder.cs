@@ -92,6 +92,9 @@ namespace Tamarillo.Operations
 
         /// <summary>Opens the trim editor for one video; the editor runs the trim job itself.</summary>
         void OpenTrim(string path);
+
+        /// <summary>Opens the crop editor for one image or video; the editor runs the crop job itself.</summary>
+        void OpenCrop(string path);
     }
 
     /// <summary>
@@ -186,7 +189,7 @@ namespace Tamarillo.Operations
         {
             var sections = new List<MenuSection>
             {
-                Section(host, "Imagens", @"a.jpg", @"a.png", @"a.gif"),
+                Section(host, "Imagens", @"a.jpg", @"a.png", @"a.gif", @"a.jpg|b.jpg"),
                 Section(host, "Vídeos", @"a.mp4", @"a.mov"),
                 Section(host, "Áudios", @"a.mp3", @"a.wav"),
                 Section(host, "PDFs", @"a.pdf"),
@@ -213,7 +216,9 @@ namespace Tamarillo.Operations
             string key = null;
             foreach (string sample in samples)
             {
-                IReadOnlyList<MenuNode> nodes = BuildAll(FileSet.Virtual(@"C:\c\" + sample), Capabilities.Everything, host, out key);
+                // "a.jpg|b.jpg" samples a selection of several files (entries only offered for many, like the PDF merge).
+                FileSet set = FileSet.Virtual(sample.Split('|').Select(name => @"C:\c\" + name).ToArray());
+                IReadOnlyList<MenuNode> nodes = BuildAll(set, Capabilities.Everything, host, out key);
                 entries = Merge(entries, Entries(nodes, key));
             }
             return new MenuSection(key, title, entries);
@@ -259,7 +264,7 @@ namespace Tamarillo.Operations
             var items = new List<MenuNode>();
             switch (files.Kind)
             {
-                case FileKind.Image: AddImage(items, files, caps); break;
+                case FileKind.Image: AddImage(items, files, caps, host); break;
                 case FileKind.Video: AddVideo(items, files, caps, host); break;
                 case FileKind.Audio: AddAudio(items, files, caps); break;
                 case FileKind.Pdf: AddPdf(items, files, caps, host); break;
@@ -284,10 +289,11 @@ namespace Tamarillo.Operations
             return items;
         }
 
-        private static void AddImage(List<MenuNode> items, FileSet files, Capabilities caps)
+        private static void AddImage(List<MenuNode> items, FileSet files, Capabilities caps, IWheelHost host)
         {
             var formats = new List<MenuNode>();
-            foreach (string ext in new[] { "jpg", "png", "webp", "heic", "avif", "tiff", "bmp", "gif", "ico", "pdf" })
+            // PDF early: for one image it is the only way to a PDF (the first-level slot is Crop), so the sub-ring cap must never drop it.
+            foreach (string ext in new[] { "jpg", "png", "pdf", "webp", "heic", "avif", "tiff", "bmp", "gif", "ico" })
             {
                 bool available = ext == "webp" ? caps.CanWebp : ext == "heic" ? caps.HeifEncoder : ext == "avif" ? caps.CanAvif : true;
                 if (!available || files.AllExtensions(Aliases(ext)))
@@ -326,7 +332,15 @@ namespace Tamarillo.Operations
                 Action("rotate-left", "270°", "Girar 270° (sentido horário)", "Icon.Rotate270", new ImageRotateOperation(RotateKind.Left)),
                 Action("flip", "Espelhar", "Espelhar na horizontal", "Icon.Flip", new ImageRotateOperation(RotateKind.FlipHorizontal)),
             }));
-            items.Add(Action("pdf", "PDF", files.Count > 1 ? $"Juntar {files.Count} imagens em um PDF" : "Criar PDF", "Icon.Pdf", new ImagesToPdfOperation()));
+            if (files.Count == 1)
+            {
+                // One image: "PDF" is already in Converter, so its first-level slot goes to the crop editor.
+                items.Add(CropAction(host, "Cortar uma área da imagem"));
+            }
+            else
+            {
+                items.Add(Action("pdf", "PDF", $"Juntar {files.Count} imagens em um PDF", "Icon.Pdf", new ImagesToPdfOperation()));
+            }
             if (caps.Ocr)
             {
                 items.Add(Action("ocr", "Texto", "Reconhecer texto (OCR)", "Icon.Scan", new OcrOperation()));
@@ -356,6 +370,10 @@ namespace Tamarillo.Operations
                     host.OpenTrim(set.Items[0].Path);
                     return null;
                 })));
+            }
+            if (files.Count == 1 && caps.HasFfmpeg)
+            {
+                items.Add(CropAction(host, "Cortar uma área do vídeo"));
             }
             var audio = new List<MenuNode>();
             foreach (string ext in new[] { "mp3", "m4a", "wav", "flac", "opus" })
@@ -387,6 +405,14 @@ namespace Tamarillo.Operations
                 }));
             }
         }
+
+        /// <summary>Opens the crop editor; the editor starts the job.</summary>
+        private static MenuNode CropAction(IWheelHost host, string title) =>
+            Action("crop", "Crop", title, "Icon.Crop", new InstantOperation("Crop", set =>
+            {
+                host.OpenCrop(set.Items[0].Path);
+                return null;
+            }));
 
         /// <summary>The third ring of "Comprimir": one profile at the source resolution or shrunk to a height (never upscaled).</summary>
         private static IEnumerable<MenuNode> Resolutions(VideoProfile profile)

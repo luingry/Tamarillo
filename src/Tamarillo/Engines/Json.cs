@@ -11,6 +11,9 @@ namespace Tamarillo.Engines
     /// </summary>
     internal static class Json
     {
+        /// <summary>Deepest nesting read or written. Each level is a nested call, and a full stack would end the host.</summary>
+        public const int MaxDepth = 256;
+
         /// <summary>An object that remembers key order.</summary>
         public sealed class Object
         {
@@ -59,7 +62,7 @@ namespace Tamarillo.Engines
         public static object Parse(string text)
         {
             int i = 0;
-            object value = ReadValue(text, ref i);
+            object value = ReadValue(text, ref i, 0);
             SkipWhitespace(text, ref i);
             if (i < text.Length)
             {
@@ -88,7 +91,15 @@ namespace Tamarillo.Engines
             }
         }
 
-        private static object ReadValue(string s, ref int i)
+        private static void CheckDepth(int depth)
+        {
+            if (depth >= MaxDepth)
+            {
+                throw new FormatException($"JSON com mais de {MaxDepth} níveis de aninhamento.");
+            }
+        }
+
+        private static object ReadValue(string s, ref int i, int depth)
         {
             SkipWhitespace(s, ref i);
             if (i >= s.Length)
@@ -99,6 +110,7 @@ namespace Tamarillo.Engines
             switch (c)
             {
                 case '{':
+                    CheckDepth(depth);
                     i++;
                     var obj = new Object();
                     SkipWhitespace(s, ref i);
@@ -113,7 +125,7 @@ namespace Tamarillo.Engines
                         string key = ReadString(s, ref i);
                         SkipWhitespace(s, ref i);
                         Expect(s, ref i, ':');
-                        obj.Add(key, ReadValue(s, ref i));
+                        obj.Add(key, ReadValue(s, ref i, depth + 1));
                         SkipWhitespace(s, ref i);
                         if (i < s.Length && s[i] == ',')
                         {
@@ -124,6 +136,7 @@ namespace Tamarillo.Engines
                         return obj;
                     }
                 case '[':
+                    CheckDepth(depth);
                     i++;
                     var list = new List<object>();
                     SkipWhitespace(s, ref i);
@@ -134,7 +147,7 @@ namespace Tamarillo.Engines
                     }
                     while (true)
                     {
-                        list.Add(ReadValue(s, ref i));
+                        list.Add(ReadValue(s, ref i, depth + 1));
                         SkipWhitespace(s, ref i);
                         if (i < s.Length && s[i] == ',')
                         {
@@ -225,6 +238,7 @@ namespace Tamarillo.Engines
                         b.Append("{}");
                         break;
                     }
+                    CheckDepth(depth);
                     b.Append('{');
                     for (int k = 0; k < obj.Pairs.Count; k++)
                     {
@@ -246,6 +260,7 @@ namespace Tamarillo.Engines
                         b.Append("[]");
                         break;
                     }
+                    CheckDepth(depth);
                     b.Append('[');
                     for (int k = 0; k < list.Count; k++)
                     {

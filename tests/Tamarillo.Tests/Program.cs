@@ -16,7 +16,7 @@ using Tamarillo.Ui;
 
 namespace Tamarillo.Tests
 {
-    internal static class Program
+    internal static partial class Program
     {
         private static int _failed;
         private static int _passed;
@@ -59,6 +59,7 @@ namespace Tamarillo.Tests
                 Run("SHA-256 goes to the clipboard text", Hash);
                 Run("Cancelled job leaves no temp files", Cancellation);
                 Run("Errors are worded for people", Messages);
+                RunSafety();
             }
             finally
             {

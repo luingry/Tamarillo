@@ -111,3 +111,24 @@
 
 - Cause: after a corner was moved to the sides' intersection, the SVG arc's large-arc/sweep flags no longer described the fitted span; on thin strokes the corner reach crossed to the opposite edge.
 - Solution: `Faithful` checks the emitted arc (centre per SVG F.6.5) against the samples and rejects flipped spans; `TryCorner` validates both sides and `Plausible` requires partial coverage halfway to the new corner; reach and trim are capped by the contour size. Use `Tamarillo.DevHost.exe --trace-bench <dir>` to see the worst spot per scene before changing the tracer.
+
+## 2026-12-28 — TAR.GZ failed for items on a drive root, from different folders, or named with a leading `-` or `@`
+
+- Cause: `-C "D:\"` (a backslash before the closing quote escapes it), names taken relative to the first item's folder only, and tar.exe reading `-…` as an option and `@…` as an archive.
+- Solution: `ArchiveEngine.CreateArguments`: `-C "<folder>\."` before each group of items, `./` before those names. A `-T` list file was tried and is worse: tar.exe reads it in the ANSI code page.
+- Known limit: Windows' tar.exe (bsdtar 3.8.9) itself crashes (0xC0000005) when creating an archive with names outside the ANSI code page (日本 on a Western Windows), whatever the arguments. ZIP handles them.
+
+## 2026-12-28 — Cancelling a LibreOffice conversion left `soffice.bin` running
+
+- Cause: `soffice.exe` only launches `soffice.bin`; and `Task.Delay(150, token)` threw before the code that killed the process was reached.
+- Solution: every helper process goes into a kill-on-close job object (`ProcessTree`) held by a `using`, so any way out ends the whole tree. Its `Dispose` also waits, so temp files are free to delete.
+
+## 2026-12-28 — `FileStream` refuses `file:Zone.Identifier` (`NotSupportedException`)
+
+- Cause: .NET Framework rejects paths with a second colon, so alternate streams cannot be opened by name.
+- Solution: open them with `CreateFile` and wrap the handle (`Core/ZoneIdentifier.cs`). Writing a stream changes the file's modified date unless `SetFileTime` with -1 is called on that handle first.
+
+## 2026-12-28 — Checking write access would refuse almost every `C:\ffmpeg`
+
+- Cause: a folder created at the root of the system drive inherits "Authenticated Users: Modify".
+- Solution: `FileOwnership` checks who owns the file and its folders instead of who may write to them.

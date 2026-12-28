@@ -18,7 +18,6 @@ namespace Tamarillo.Engines
     public sealed class Capabilities
     {
         public static readonly Guid WebpContainer = new Guid("e094b0e2-67f2-45b3-b0ea-115337ca7cf3");
-        public static readonly Guid HeifContainer = new Guid("e1e62521-6787-405b-a339-500715b5763f");
 
         /// <summary>Before detection finishes: only what Windows always has.</summary>
         public static Capabilities Baseline { get; } = new Capabilities { Tar = SystemTar() };
@@ -42,6 +41,11 @@ namespace Tamarillo.Engines
 
         public bool WebpEncoder { get; private set; }
 
+        /// <summary>
+        /// Always false on a real machine, and never probed: saving HEIC through WPF cannot work, and trying hangs the
+        /// finalizer thread of the whole host. The codec calls <c>IStream.Write</c> without asking for the count, WPF's
+        /// stream wrapper throws on that, and the codec gives up without leaving its lock (ERRORS.md, 2026-12-28).
+        /// </summary>
         public bool HeifEncoder { get; private set; }
 
         public bool Ocr { get; private set; }
@@ -80,7 +84,6 @@ namespace Tamarillo.Engines
         {
             var caps = new Capabilities { Tar = SystemTar() };
             caps.WebpEncoder = HasWicEncoder(WebpContainer);
-            caps.HeifEncoder = HasWicEncoder(HeifContainer);
             caps.Ocr = Safe(() => Windows.Media.Ocr.OcrEngine.AvailableRecognizerLanguages.Count > 0);
             caps.Ffmpeg = FindFfmpeg(settings?.FfmpegPath);
             if (caps.Ffmpeg != null)

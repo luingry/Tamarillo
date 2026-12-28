@@ -26,7 +26,7 @@ namespace Tamarillo.Engines
 
         /// <summary>Formats the wheel offers, by output extension.</summary>
         public static bool IsWicTarget(string ext) =>
-            ext == "jpg" || ext == "png" || ext == "bmp" || ext == "tiff" || ext == "gif" || ext == "webp" || ext == "heic" || ext == "ico";
+            ext == "jpg" || ext == "png" || ext == "bmp" || ext == "tiff" || ext == "gif" || ext == "webp" || ext == "ico";
 
         /// <summary>
         /// Decodes the first frame, upright. <paramref name="maxEdge"/> &gt; 0 decodes straight to that long edge
@@ -207,9 +207,6 @@ namespace Tamarillo.Engines
                     break;
                 case "webp":
                     encoder = BitmapEncoder.Create(Capabilities.WebpContainer);
-                    break;
-                case "heic":
-                    encoder = BitmapEncoder.Create(Capabilities.HeifContainer);
                     break;
                 default:
                     throw new NotSupportedException(ext);

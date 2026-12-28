@@ -1,6 +1,6 @@
 {
   "id": "tamarillo",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "entryAssembly": "Tamarillo.Module.dll",
   "entryType": "Tamarillo.TamarilloModule",
   "sdkVersion": 1,
@@ -8,6 +8,12 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.7.2",
+      "notes": [
+        "Fixes a hang at startup that kept SwissTechKnife from ever giving memory back: it could grow by hundreds of megabytes over a day, more with every screenshot."
+      ]
+    },
     {
       "version": "0.7.1",
       "notes": [

@@ -1,6 +1,6 @@
 {
   "id": "tamarillo",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "entryAssembly": "Tamarillo.Module.dll",
   "entryType": "Tamarillo.TamarilloModule",
   "sdkVersion": 1,
@@ -8,6 +8,17 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.7.3",
+      "notes": [
+        "Office conversions open files with macros and link updates off. Password-protected files fail with a message, Cancelar always works, and Office never closes while you have a document open in it.",
+        "Extracted files keep the archive's download mark, and results that are programs, installers or disk images are shown in Explorer instead of opened.",
+        "Remover metadados also removes extra pictures and clips stored after a JPEG photo. The photo itself and its color profile stay the same.",
+        "TAR.GZ now works for items on a drive's root, from different folders, or with names starting with - or @.",
+        "Folders whose links lead back to themselves can be zipped, extremely nested JSON shows an error instead of stopping the app, and cancelling a LibreOffice conversion really ends it.",
+        "Images pinned to the screen close when Tamarillo is turned off or updated."
+      ]
+    },
     {
       "version": "0.7.2",
       "notes": [

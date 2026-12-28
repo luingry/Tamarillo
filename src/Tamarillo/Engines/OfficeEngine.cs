@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Tamarillo.Core;
@@ -17,6 +19,15 @@ namespace Tamarillo.Engines
     /// </summary>
     internal static class OfficeEngine
     {
+        // Far beyond any real conversion; only there so a stuck one ends by itself.
+        private static readonly TimeSpan OfficeTimeout = TimeSpan.FromMinutes(15);
+        private static readonly TimeSpan EndGrace = TimeSpan.FromSeconds(5);
+        private static readonly SemaphoreSlim PowerPointTurn = new SemaphoreSlim(1);
+
+        // Ignored by files without a password; one that has it is refused at once instead of asking in a hidden dialog.
+        private const string NoPassword = "tamarillo";
+        private const string MacrosNotDisabled = "O Office não permitiu abrir este arquivo com as macros desativadas.";
+
         public static bool CanConvert(Capabilities caps, FileKind kind, string targetExt) =>
             (caps.OfficeFor(kind) && OfficeFormat(kind, targetExt) != null) || (caps.LibreOffice != null && LibreFilter(targetExt) != null);
 
@@ -24,7 +35,7 @@ namespace Tamarillo.Engines
         {
             if (caps.OfficeFor(input.Kind) && OfficeFormat(input.Kind, targetExt) != null)
             {
-                return StaWorker.Run(() => ConvertWithOffice(input, output, targetExt), "Tamarillo.Office");
+                return ConvertWithOfficeAsync(input, output, targetExt, id => Activator.CreateInstance(Type.GetTypeFromProgID(id, throwOnError: true)), OfficeTimeout, token);
             }
             if (caps.LibreOffice != null)
             {
@@ -92,23 +103,102 @@ namespace Tamarillo.Engines
             }
         }
 
-        private static void ConvertWithOffice(FileItem input, string output, string ext)
+        /// <summary>
+        /// Converts through the installed Office on its own thread, and always returns: when cancelled or past
+        /// <paramref name="timeout"/> (a hidden dialog nobody can answer) it ends the Office process the conversion
+        /// started. A busy instance of the user's is left alone; what it still writes is discarded.
+        /// </summary>
+        internal static async Task ConvertWithOfficeAsync(FileItem input, string output, string ext, Func<string, object> create, TimeSpan timeout, CancellationToken token)
         {
+            // Every PowerPoint conversion shares one PowerPoint process: taking turns, none closes it under another.
+            bool shared = input.Kind == FileKind.Presentation;
+            if (shared)
+            {
+                await PowerPointTurn.WaitAsync(token).ConfigureAwait(false);
+            }
+            try
+            {
+                using (var stop = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    var stopped = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    using (stop.Token.Register(() => stopped.TrySetResult(true)))
+                    {
+                        stop.CancelAfter(timeout);
+                        CancellationToken stopToken = stop.Token;
+                        var process = new OfficeProcess(ProcessFor(input.Kind));
+                        Task work = StaWorker.Run(() => ConvertWithOffice(input, output, ext, create, process, stopToken), "Tamarillo.Office");
+                        await Task.WhenAny(work, stopped.Task).ConfigureAwait(false);
+                        if (!stop.IsCancellationRequested || work.Status == TaskStatus.RanToCompletion)
+                        {
+                            await work.ConfigureAwait(false);
+                            return;
+                        }
+                        if (!work.IsCompleted)
+                        {
+                            process.End();
+                            await Task.WhenAny(work, Task.Delay(EndGrace)).ConfigureAwait(false);
+                        }
+                        _ = work.ContinueWith(t =>
+                        {
+                            _ = t.Exception;
+                            OutputPaths.Discard(output);
+                        }, TaskScheduler.Default);
+                    }
+                }
+                token.ThrowIfCancellationRequested();
+                throw new OperationException("O Office demorou demais para responder e a conversão foi interrompida.");
+            }
+            finally
+            {
+                if (shared)
+                {
+                    PowerPointTurn.Release();
+                }
+            }
+        }
+
+        private static string ProgIdFor(FileKind kind) =>
+            kind == FileKind.Spreadsheet || kind == FileKind.Data ? "Excel.Application"
+            : kind == FileKind.Presentation ? "PowerPoint.Application"
+            : "Word.Application";
+
+        private static string ProcessFor(FileKind kind) =>
+            kind == FileKind.Spreadsheet || kind == FileKind.Data ? "EXCEL"
+            : kind == FileKind.Presentation ? "POWERPNT"
+            : "WINWORD";
+
+        private static void ConvertWithOffice(FileItem input, string output, string ext, Func<string, object> create, OfficeProcess process, CancellationToken stop)
+        {
+            if (input.Kind == FileKind.Presentation && IsProtectedPresentation(input.Path))
+            {
+                // PowerPoint's Open takes no password, so it would ask for one.
+                throw new OperationException("Esta apresentação está protegida por senha.");
+            }
             int format = OfficeFormat(input.Kind, ext).Value;
             dynamic app = null;
             dynamic document = null;
-            bool quit = true;
+            bool quit = false;
+            bool closed = false;
+            // Settings to put back when the instance stays open because it is the user's.
+            var restore = new List<Action>();
             try
             {
+                app = process.Start(() => create(ProgIdFor(input.Kind)));
+                quit = !process.IsUsers;
+                stop.ThrowIfCancellationRequested();
+                quit = quit && OpenDocuments(app, input.Kind) == 0;
+                DisableMacros(app, restore);
                 switch (input.Kind)
                 {
                     case FileKind.Spreadsheet:
                     case FileKind.Data:
-                        app = Activator.CreateInstance(Type.GetTypeFromProgID("Excel.Application", throwOnError: true));
-                        quit = app.Workbooks.Count == 0;
+                        bool alerts = app.DisplayAlerts, updating = app.ScreenUpdating;
+                        restore.Add(() => app.DisplayAlerts = alerts);
+                        restore.Add(() => app.ScreenUpdating = updating);
                         app.DisplayAlerts = false;
                         app.ScreenUpdating = false;
-                        document = app.Workbooks.Open(input.Path, ReadOnly: true, AddToMru: false);
+                        document = app.Workbooks.Open(input.Path, UpdateLinks: 0, ReadOnly: true, Password: NoPassword, AddToMru: false);
+                        stop.ThrowIfCancellationRequested();
                         if (ext == "pdf")
                         {
                             document.ExportAsFixedFormat(0, output);
@@ -120,19 +210,20 @@ namespace Tamarillo.Engines
                         document.Close(false);
                         break;
                     case FileKind.Presentation:
-                        app = Activator.CreateInstance(Type.GetTypeFromProgID("PowerPoint.Application", throwOnError: true));
-                        // PowerPoint is single-instance: only quit it if nothing of the user's is open.
-                        quit = app.Presentations.Count == 0;
                         document = app.Presentations.Open(input.Path, -1 /* ReadOnly */, 0 /* Untitled */, 0 /* WithWindow */);
+                        stop.ThrowIfCancellationRequested();
                         document.SaveAs(output, format);
                         document.Close();
                         break;
                     default:
-                        app = Activator.CreateInstance(Type.GetTypeFromProgID("Word.Application", throwOnError: true));
-                        quit = app.Documents.Count == 0;
+                        bool visible = app.Visible;
+                        int wordAlerts = (int)app.DisplayAlerts;
+                        restore.Add(() => app.Visible = visible);
+                        restore.Add(() => app.DisplayAlerts = wordAlerts);
                         app.Visible = false;
                         app.DisplayAlerts = 0;
-                        document = app.Documents.Open(input.Path, ConfirmConversions: false, ReadOnly: true, AddToRecentFiles: false, Visible: false);
+                        document = app.Documents.Open(input.Path, ConfirmConversions: false, ReadOnly: true, AddToRecentFiles: false, PasswordDocument: NoPassword, Visible: false);
+                        stop.ThrowIfCancellationRequested();
                         if (ext == "pdf")
                         {
                             document.ExportAsFixedFormat(output, 17);
@@ -148,6 +239,7 @@ namespace Tamarillo.Engines
                         document.Close(0);
                         break;
                 }
+                closed = true;
             }
             catch (COMException ex)
             {
@@ -157,23 +249,156 @@ namespace Tamarillo.Engines
             {
                 if (document != null)
                 {
-                    Marshal.FinalReleaseComObject(document);
+                    if (!closed)
+                    {
+                        CloseUnsaved(document, input.Kind);
+                    }
+                    Release(document);
                 }
                 if (app != null)
                 {
-                    try
-                    {
-                        if (quit)
-                        {
-                            app.Quit();
-                        }
-                    }
-                    catch
-                    {
-                    }
-                    Marshal.FinalReleaseComObject(app);
+                    Leave(app, input.Kind, quit, restore);
+                    Release(app);
                 }
             }
+        }
+
+        /// <summary>Macros of the opened file never run. Without that certainty the file is not opened.</summary>
+        private static void DisableMacros(dynamic app, List<Action> restore)
+        {
+            const int forceDisable = 3; // msoAutomationSecurityForceDisable
+            try
+            {
+                int previous = (int)app.AutomationSecurity;
+                restore.Add(() => app.AutomationSecurity = previous);
+                app.AutomationSecurity = forceDisable;
+                if ((int)app.AutomationSecurity == forceDisable)
+                {
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                throw new OperationException(MacrosNotDisabled, ex);
+            }
+            throw new OperationException(MacrosNotDisabled);
+        }
+
+        /// <summary>Quits an instance that was started for the conversion and still has nothing open; any other gets its settings back.</summary>
+        private static void Leave(dynamic app, FileKind kind, bool quit, List<Action> restore)
+        {
+            try
+            {
+                // Counted again: the user may have opened a document in it meanwhile.
+                if (quit && OpenDocuments(app, kind) == 0)
+                {
+                    app.Quit();
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                Diagnostics.Log?.Warn("Office did not quit: " + ex.Message);
+            }
+            foreach (Action undo in restore)
+            {
+                try
+                {
+                    undo();
+                }
+                catch (Exception ex)
+                {
+                    Diagnostics.Log?.Warn("Office setting not restored: " + ex.Message);
+                }
+            }
+        }
+
+        private static int OpenDocuments(dynamic app, FileKind kind) =>
+            (int)(kind == FileKind.Spreadsheet || kind == FileKind.Data ? app.Workbooks.Count
+                : kind == FileKind.Presentation ? app.Presentations.Count
+                : app.Documents.Count);
+
+        private static void CloseUnsaved(dynamic document, FileKind kind)
+        {
+            try
+            {
+                if (kind == FileKind.Presentation)
+                {
+                    document.Close();
+                }
+                else if (kind == FileKind.Spreadsheet || kind == FileKind.Data)
+                {
+                    document.Close(false);
+                }
+                else
+                {
+                    document.Close(0);
+                }
+            }
+            catch (Exception ex)
+            {
+                Diagnostics.Log?.Warn("Office document not closed: " + ex.Message);
+            }
+        }
+
+        private static void Release(object o)
+        {
+            if (Marshal.IsComObject(o))
+            {
+                Marshal.FinalReleaseComObject(o);
+            }
+        }
+
+        /// <summary>
+        /// True for a PowerPoint file that needs a password to open. A protected PPTX is not a ZIP but a compound file
+        /// with an "EncryptedPackage" stream; a protected PPT says so in its CurrentUserAtom ([MS-PPT] 2.3.2).
+        /// </summary>
+        internal static bool IsProtectedPresentation(string path)
+        {
+            byte[] encryptedPackage = Encoding.Unicode.GetBytes("EncryptedPackage");
+            byte[] encryptedToken = { 0x14, 0, 0, 0, 0xDF, 0xC4, 0xD1, 0xF3 };
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                var buffer = new byte[1 << 20];
+                int kept = 0, read;
+                bool first = true;
+                while ((read = stream.Read(buffer, kept, buffer.Length - kept)) > 0)
+                {
+                    int length = kept + read;
+                    if (first && (length < 8 || BitConverter.ToUInt64(buffer, 0) != 0xE11AB1A1E011CFD0))
+                    {
+                        return false; // not a compound file
+                    }
+                    first = false;
+                    for (int i = 0; i < length; i++)
+                    {
+                        if ((buffer[i] == encryptedPackage[0] && Matches(buffer, i, length, encryptedPackage))
+                            || (buffer[i] == encryptedToken[0] && Matches(buffer, i, length, encryptedToken)))
+                        {
+                            return true;
+                        }
+                    }
+                    kept = Math.Min(encryptedPackage.Length - 1, length);
+                    Buffer.BlockCopy(buffer, length - kept, buffer, 0, kept);
+                }
+                return false;
+            }
+        }
+
+        private static bool Matches(byte[] data, int offset, int length, byte[] pattern)
+        {
+            if (offset + pattern.Length > length)
+            {
+                return false;
+            }
+            for (int i = 0; i < pattern.Length; i++)
+            {
+                if (data[offset + i] != pattern[i])
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         private static async Task ConvertWithLibreOfficeAsync(string soffice, string dataDirectory, string input, string output, string ext, CancellationToken token)
@@ -186,6 +411,7 @@ namespace Tamarillo.Engines
                 string args = $"-env:UserInstallation={profile} --headless --norestore --nologo --convert-to {LibreFilter(ext)} --outdir \"{outDir}\" \"{input}\"";
                 var info = new ProcessStartInfo(soffice, args) { UseShellExecute = false, CreateNoWindow = true };
                 using (Process process = Process.Start(info))
+                using (ProcessTree.Of(process)) // leaving, cancelled or not, also ends the soffice.bin it started
                 {
                     try
                     {
@@ -196,17 +422,6 @@ namespace Tamarillo.Engines
                     }
                     while (!process.WaitForExit(100))
                     {
-                        if (token.IsCancellationRequested)
-                        {
-                            try
-                            {
-                                process.Kill();
-                            }
-                            catch
-                            {
-                            }
-                            token.ThrowIfCancellationRequested();
-                        }
                         await Task.Delay(150, token).ConfigureAwait(false);
                     }
                 }

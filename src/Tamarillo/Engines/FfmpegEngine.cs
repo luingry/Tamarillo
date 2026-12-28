@@ -18,6 +18,9 @@ namespace Tamarillo.Engines
     /// </summary>
     internal static class FfmpegEngine
     {
+        /// <summary>Goes before every <c>-i</c>: a media file may only lead ffmpeg to other files, never to an address.</summary>
+        private const string LocalOnly = "-protocol_whitelist file,pipe ";
+
         private static readonly Regex DurationPattern = new Regex(@"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", RegexOptions.Compiled);
 
         /// <summary>Encoding arguments for a target, or null if this ffmpeg build cannot produce it.</summary>
@@ -127,7 +130,7 @@ namespace Tamarillo.Engines
             var args = new StringBuilder();
             foreach (TimeRange range in ranges)
             {
-                args.Append("-ss ").Append(Seconds(range.Start)).Append(" -t ").Append(Seconds(range.Length)).Append(" -i \"").Append(input).Append("\" ");
+                args.Append(LocalOnly).Append("-ss ").Append(Seconds(range.Start)).Append(" -t ").Append(Seconds(range.Length)).Append(" -i \"").Append(input).Append("\" ");
             }
             if (ranges.Count == 1)
             {
@@ -158,7 +161,7 @@ namespace Tamarillo.Engines
         /// <summary>Duration, display size (rotation applied) and audio presence, read from ffmpeg's banner.</summary>
         public static async Task<MediaInfo> ProbeAsync(string ffmpeg, string path, CancellationToken token)
         {
-            string banner = await CaptureAsync(ffmpeg, $"-hide_banner -nostdin -i \"{path}\"", token).ConfigureAwait(false);
+            string banner = await CaptureAsync(ffmpeg, $"-hide_banner -nostdin {LocalOnly}-i \"{path}\"", token).ConfigureAwait(false);
             return MediaInfo.Parse(banner);
         }
 
@@ -173,7 +176,7 @@ namespace Tamarillo.Engines
             try
             {
                 await CaptureAsync(ffmpeg,
-                    $"-hide_banner -nostdin -y -hwaccel auto -i \"{path}\" -map 0:v:0 -map 0:a:0? -sn -dn " +
+                    $"-hide_banner -nostdin -y -hwaccel auto {LocalOnly}-i \"{path}\" -map 0:v:0 -map 0:a:0? -sn -dn " +
                     $"-vf \"scale=-2:'min({height},ih)':flags=fast_bilinear,format=yuv420p\" -c:v libx264 -preset ultrafast -tune fastdecode -crf 30 -g 15 -keyint_min 15 " +
                     $"-c:a aac -b:a 96k -ac 2 -movflags +faststart \"{temp}\"", token).ConfigureAwait(false);
                 if (!File.Exists(temp) || new FileInfo(temp).Length == 0)
@@ -202,7 +205,7 @@ namespace Tamarillo.Engines
             string temp = Path.Combine(Path.GetTempPath(), "~tamarillo-frame-" + Guid.NewGuid().ToString("N") + ".jpg");
             try
             {
-                await CaptureAsync(ffmpeg, $"-hide_banner -nostdin -y -ss {Seconds(seconds)} -i \"{path}\" -frames:v 1 -vf \"scale=-2:{height}\" -q:v 4 \"{temp}\"", token).ConfigureAwait(false);
+                await CaptureAsync(ffmpeg, $"-hide_banner -nostdin -y {LocalOnly}-ss {Seconds(seconds)} -i \"{path}\" -frames:v 1 -vf \"scale=-2:{height}\" -q:v 4 \"{temp}\"", token).ConfigureAwait(false);
                 return File.Exists(temp) ? File.ReadAllBytes(temp) : null;
             }
             finally
@@ -245,21 +248,24 @@ namespace Tamarillo.Engines
                 process.OutputDataReceived += (s, e) => { };
                 process.Exited += (s, e) => exited.TrySetResult(0);
                 process.Start();
-                try
+                using (ProcessTree tree = ProcessTree.Of(process))
                 {
-                    process.PriorityClass = ProcessPriorityClass.BelowNormal;
+                    try
+                    {
+                        process.PriorityClass = ProcessPriorityClass.BelowNormal;
+                    }
+                    catch (InvalidOperationException)
+                    {
+                    }
+                    process.BeginErrorReadLine();
+                    process.BeginOutputReadLine();
+                    using (token.Register(tree.End))
+                    {
+                        await exited.Task.ConfigureAwait(false);
+                    }
+                    process.WaitForExit();
+                    token.ThrowIfCancellationRequested();
                 }
-                catch (InvalidOperationException)
-                {
-                }
-                process.BeginErrorReadLine();
-                process.BeginOutputReadLine();
-                using (token.Register(() => Kill(process)))
-                {
-                    await exited.Task.ConfigureAwait(false);
-                }
-                process.WaitForExit();
-                token.ThrowIfCancellationRequested();
             }
             lock (log)
             {
@@ -267,22 +273,8 @@ namespace Tamarillo.Engines
             }
         }
 
-        private static void Kill(Process process)
-        {
-            try
-            {
-                if (!process.HasExited)
-                {
-                    process.Kill();
-                }
-            }
-            catch
-            {
-            }
-        }
-
         public static Task RunAsync(string ffmpeg, string input, string output, string arguments, Action<double> progress, CancellationToken token) =>
-            RunRawAsync(ffmpeg, $"-i \"{input}\" {arguments}", output, 0, progress, token);
+            RunRawAsync(ffmpeg, $"{LocalOnly}-i \"{input}\" {arguments}", output, 0, progress, token);
 
         /// <summary>
         /// Runs ffmpeg with <paramref name="arguments"/> holding the inputs (<c>-i</c>) and encoding. Progress is
@@ -342,22 +334,25 @@ namespace Tamarillo.Engines
                 process.Exited += (s, e) => exited.TrySetResult(0);
 
                 process.Start();
-                try
+                using (ProcessTree tree = ProcessTree.Of(process))
                 {
-                    process.PriorityClass = ProcessPriorityClass.BelowNormal;
-                }
-                catch (InvalidOperationException)
-                {
-                    // Already exited.
-                }
-                process.BeginErrorReadLine();
-                process.BeginOutputReadLine();
+                    try
+                    {
+                        process.PriorityClass = ProcessPriorityClass.BelowNormal;
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Already exited.
+                    }
+                    process.BeginErrorReadLine();
+                    process.BeginOutputReadLine();
 
-                using (token.Register(() => Kill(process)))
-                {
-                    await exited.Task.ConfigureAwait(false);
+                    using (token.Register(tree.End))
+                    {
+                        await exited.Task.ConfigureAwait(false);
+                    }
+                    process.WaitForExit(); // flush async readers
                 }
-                process.WaitForExit(); // flush async readers
                 token.ThrowIfCancellationRequested();
                 if (process.ExitCode != 0)
                 {

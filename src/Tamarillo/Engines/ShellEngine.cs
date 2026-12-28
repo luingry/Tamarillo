@@ -90,8 +90,32 @@ namespace Tamarillo.Engines
             return null;
         }
 
+        // Beyond what Windows itself lists as dangerous (AssocIsDangerous): what installs, runs or mounts something
+        // when opened, by types a current Windows or a common runtime adds.
+        private static readonly HashSet<string> Launchable = new HashSet<string>(
+            ("exe com scr pif cpl msi msp mst msu msix msixbundle appx appxbundle appinstaller application appref-ms gadget xbap " +
+             "bat cmd ps1 ps1xml ps2 ps2xml psc1 psc2 psd1 psm1 vb vbe vbs js jse ws wsf wsh wsc sct shb shs sh hta chm hlp " +
+             "inf ins isp lnk url website scf reg msc job jar jnlp py pyw pyz pyc rb rbw pl " +
+             "iso img vhd vhdx wim settingcontent-ms library-ms search-ms searchconnector-ms theme themepack deskthemepack " +
+             "diagcab diagcfg diagpkg rdp udl xll wll xla xlam ppa ppam").Split(' '),
+            StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>True if opening <paramref name="path"/> would run, install or mount something instead of showing it.</summary>
+        internal static bool RunsWhenOpened(string path)
+        {
+            // Windows ignores trailing dots and spaces in names.
+            string extension = Path.GetExtension(path.TrimEnd('.', ' '));
+            return extension.Length > 1 && (Launchable.Contains(extension.Substring(1)) || AssocIsDangerous(extension));
+        }
+
+        /// <summary>Opens a result; one that would run is shown in Explorer instead, for the user to decide.</summary>
         public static void Open(string path)
         {
+            if (RunsWhenOpened(path))
+            {
+                Reveal(new[] { path });
+                return;
+            }
             try
             {
                 Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
@@ -109,7 +133,7 @@ namespace Tamarillo.Engines
             string folder = first.IsDirectory ? first.Path : first.Folder;
             try
             {
-                Process.Start(new ProcessStartInfo("wt.exe", $"-d \"{folder.TrimEnd('\\')}\\.\"") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo("wt.exe", TerminalArguments(folder)) { UseShellExecute = true });
             }
             catch (Exception)
             {
@@ -117,6 +141,9 @@ namespace Tamarillo.Engines
             }
             return null;
         }
+
+        /// <summary>Windows Terminal splits its command line at ";", quoted or not: one in the folder's name is escaped.</summary>
+        internal static string TerminalArguments(string folder) => $"-d \"{folder.TrimEnd('\\').Replace(";", "\\;")}\\.\"";
 
         /// <summary>The Windows share sheet for the files, anchored to <paramref name="owner"/>.</summary>
         public static string Share(FileSet files, IntPtr owner)
@@ -169,6 +196,10 @@ namespace Tamarillo.Engines
 
             void ShowShareUIForWindow(IntPtr appWindow);
         }
+
+        [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool AssocIsDangerous(string extension);
 
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr ILCreateFromPath(string path);

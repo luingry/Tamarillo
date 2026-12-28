@@ -72,7 +72,8 @@ namespace Tamarillo.Ui
         public void ShowFor(Job job, NativeMethods.POINT near)
         {
             _job = job;
-            _disc.ToolTip = job.Title + (job.Outputs.Count > 0 ? Environment.NewLine + "Clique para abrir" : string.Empty);
+            string click = job.PrimaryOutput != null && ShellEngine.RunsWhenOpened(job.PrimaryOutput) ? "Clique para mostrar no Explorador" : "Clique para abrir";
+            _disc.ToolTip = job.Title + (job.Outputs.Count > 0 ? Environment.NewLine + click : string.Empty);
             if (!IsVisible)
             {
                 Show();

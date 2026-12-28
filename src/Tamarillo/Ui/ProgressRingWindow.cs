@@ -439,7 +439,7 @@ namespace Tamarillo.Ui
             _titleLink.IsHitTestVisible = hasOutput;
             _detailLink.IsHitTestVisible = hasOutput;
             _doneDisc.IsHitTestVisible = hasOutput;
-            _titleLink.ToolTip = hasOutput ? (Job.PrimaryOutput != null ? "Abrir" : "Mostrar no Explorador") : null;
+            _titleLink.ToolTip = hasOutput ? (Job.PrimaryOutput != null && !ShellEngine.RunsWhenOpened(Job.PrimaryOutput) ? "Abrir" : "Mostrar no Explorador") : null;
             _doneDisc.ToolTip = _titleLink.ToolTip;
             _detailLink.ToolTip = hasOutput ? "Mostrar no Explorador" : null;
             if (!done)

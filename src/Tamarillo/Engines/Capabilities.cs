@@ -115,13 +115,32 @@ namespace Tamarillo.Engines
                     candidates.Add(Path.Combine(dir.Trim().Trim('"'), "ffmpeg.exe"));
                 }
             }
+            string onPath = candidates.FirstOrDefault(c => Safe(() => File.Exists(c)));
+            if (onPath != null)
+            {
+                return onPath;
+            }
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            candidates.Add(@"C:\ffmpeg\bin\ffmpeg.exe");
-            candidates.Add(Path.Combine(local, @"Microsoft\WinGet\Links\ffmpeg.exe"));
-            candidates.Add(Path.Combine(profile, @"scoop\shims\ffmpeg.exe"));
-            candidates.Add(@"C:\ProgramData\chocolatey\bin\ffmpeg.exe");
-            return candidates.FirstOrDefault(c => Safe(() => File.Exists(c)));
+            // Usual places nobody pointed to. Every account can create the shared ones, so whose they are matters.
+            var places = new (string Path, bool Shared)[]
+            {
+                (@"C:\ffmpeg\bin\ffmpeg.exe", true),
+                (Path.Combine(local, @"Microsoft\WinGet\Links\ffmpeg.exe"), false),
+                (Path.Combine(profile, @"scoop\shims\ffmpeg.exe"), false),
+                (@"C:\ProgramData\chocolatey\bin\ffmpeg.exe", true),
+            };
+            return places.Where(p => Safe(() => File.Exists(p.Path)) && (!p.Shared || Trusted(p.Path))).Select(p => p.Path).FirstOrDefault();
+        }
+
+        private static bool Trusted(string ffmpeg)
+        {
+            bool trusted = Safe(() => FileOwnership.IsTrusted(ffmpeg));
+            if (!trusted)
+            {
+                Diagnostics.Log?.Warn("ffmpeg ignored, it belongs to another account: " + ffmpeg);
+            }
+            return trusted;
         }
 
         private static string SystemTar()
@@ -143,6 +162,7 @@ namespace Tamarillo.Engines
                     RedirectStandardError = true,
                 };
                 using (Process process = Process.Start(info))
+                using (ProcessTree.Of(process))
                 {
                     process.ErrorDataReceived += (s, e) => { };
                     process.BeginErrorReadLine();

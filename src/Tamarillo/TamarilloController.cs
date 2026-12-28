@@ -38,6 +38,8 @@ namespace Tamarillo
         private CompletionBadgeWindow _badge;
         private TrimWindow _trim;
         private CropWindow _crop;
+        private readonly List<FloatWindow> _pinned = new List<FloatWindow>();
+        private bool _disposed;
         private volatile Capabilities _capabilities = Capabilities.Baseline;
         private bool _started;
         private bool _chordHeld;
@@ -138,6 +140,7 @@ namespace Tamarillo
 
         public void Dispose()
         {
+            _disposed = true;
             Stop();
             _settings.Changed -= OnSettingsChanged;
             _hook.Dispose();
@@ -155,6 +158,10 @@ namespace Tamarillo
             _trim = null;
             _crop?.Close();
             _crop = null;
+            foreach (FloatWindow pinned in _pinned.ToList())
+            {
+                pinned.Close();
+            }
         }
 
         // ═══ Progress ═══
@@ -372,9 +379,13 @@ namespace Tamarillo
             {
                 _dispatcher.BeginInvoke(new Action(() =>
                 {
+                    if (_disposed)
+                    {
+                        return;
+                    }
                     if (task.Status == TaskStatus.RanToCompletion)
                     {
-                        new FloatWindow(task.Result, System.IO.Path.GetFileName(path)).Show();
+                        Pin(new FloatWindow(task.Result, System.IO.Path.GetFileName(path)));
                     }
                     else
                     {
@@ -382,6 +393,14 @@ namespace Tamarillo
                     }
                 }));
             }, TaskScheduler.Default);
+        }
+
+        /// <summary>Shows a pinned image; it stays until the user removes it or the module stops.</summary>
+        internal void Pin(FloatWindow window)
+        {
+            _pinned.Add(window);
+            window.Closed += (s, e) => _pinned.Remove(window);
+            window.Show();
         }
     }
 }

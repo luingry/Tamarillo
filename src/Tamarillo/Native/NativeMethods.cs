@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace Tamarillo.Native
 {
@@ -137,6 +138,9 @@ namespace Tamarillo.Native
         public static extern IntPtr GetForegroundWindow();
 
         [DllImport("user32.dll")]
+        public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out int processId);
+
+        [DllImport("user32.dll")]
         public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -178,6 +182,43 @@ namespace Tamarillo.Native
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool SetCursorPos(int x, int y);
+
+        public const uint GENERIC_READ = 0x80000000;
+        public const uint GENERIC_WRITE = 0x40000000;
+        public const uint FILE_SHARE_ALL = 7;
+        public const uint CREATE_ALWAYS = 2;
+        public const uint OPEN_EXISTING = 3;
+        public const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+
+        [DllImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool SetFileTime(SafeFileHandle file, IntPtr creation, ref long lastAccess, ref long lastWrite);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern uint GetFinalPathNameByHandle(SafeFileHandle file, StringBuilder path, uint length, uint flags);
+
+        /// <summary>The path of a folder once every link in it is followed; the path itself when it cannot be opened.</summary>
+        public static string RealPath(string folder)
+        {
+            using (SafeFileHandle handle = CreateFile(folder, 0, FILE_SHARE_ALL, IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, IntPtr.Zero))
+            {
+                if (handle.IsInvalid)
+                {
+                    return folder;
+                }
+                var path = new StringBuilder(1024);
+                uint length = GetFinalPathNameByHandle(handle, path, (uint)path.Capacity, 0);
+                if (length > path.Capacity)
+                {
+                    path.EnsureCapacity((int)length);
+                    length = GetFinalPathNameByHandle(handle, path, (uint)path.Capacity, 0);
+                }
+                return length == 0 ? folder : path.ToString();
+            }
+        }
 
         /// <summary>Monitor under a screen point: bounds and work area in physical pixels, plus its DPI scale.</summary>
         public static void GetMonitorAt(POINT point, out RECT work, out double scale)

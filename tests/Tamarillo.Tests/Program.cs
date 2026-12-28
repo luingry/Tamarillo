@@ -32,6 +32,7 @@ namespace Tamarillo.Tests
             Console.WriteLine("Capabilities: " + _caps);
             try
             {
+                Run("Detecting the engines leaves the finalizer thread running", FinalizersRun);
                 Run("Shortcut validity and keycaps", ShortcutRules);
                 Run("Settings round-trip, defaults and .bak fallback", SettingsStoreWorks);
                 Run("File kinds and summaries", FileKindsWork);
@@ -75,6 +76,22 @@ namespace Tamarillo.Tests
         }
 
         // ═══ Unit ═══
+
+        /// <summary>
+        /// A codec that keeps a lock hangs the finalizer thread, and then nothing in the host is released any more.
+        /// Runs right after <see cref="Capabilities.Detect"/>, which tries the encoders.
+        /// </summary>
+        private static void FinalizersRun()
+        {
+            var collector = new Thread(() =>
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            })
+            { IsBackground = true };
+            collector.Start();
+            Assert(collector.Join(TimeSpan.FromSeconds(10)), "finalizers finish after the encoders were tried");
+        }
 
         private static void ShortcutRules()
         {

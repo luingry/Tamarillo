@@ -1,5 +1,13 @@
 # Resolved errors
 
+## 2026-12-28 — SwissTechKnife grew to 730 MB private (plus 860 MB of screenshots), 150 threads and 12,000 handles in two days
+
+- Symptom: memory, threads and handles of the host only went up, in every module. Frameboise's screenshots were never released, and each of its `GC.WaitForPendingFinalizers` left one more blocked thread.
+- Cause: `Capabilities.Detect` tried the HEIC encoder at every start. `msheif_store.dll` calls `IStream.Write` with a null `pcbWritten`; WPF's `StreamAsIStream.Write` throws `NullReferenceException` on that, and the codec returns without leaving its critical section. The thread that tried it then ends, so the lock is abandoned, and the finalizer thread waits for it forever when it releases the encoder. One finalizer thread serves the whole process: from then on nothing with a finalizer (bitmaps, handles, threads, COM objects) is released.
+- Found with: `GetThreadWaitChain` (one thread on `CritSec: Abandoned`), then the native stack of that thread (`StackWalk64`): `msheif_store.dll` under `PresentationCore` under the finalizer.
+- Solution: HEIC is never written through WPF, not even to try. Nothing is lost: the try always failed, so HEIC was never offered. Reading HEIC is not affected. The codec does write with a native stream (raw WIC), if HEIC output is wanted one day.
+- Avoid: a test checks that finalizers still run after detection. Never hand a new third-party WIC encoder to `BitmapEncoder.Save` in the host's process without that check.
+
 ## 2026-10-19 — CI: `Tests failed.` although every test passed (exit code 0xC000000D)
 
 - Cause: on the GitHub Windows Server runner the test process fails fast with STATUS_INVALID_PARAMETER while tearing down after `Main` returned 0 (WinRT / Media Foundation components used by the tests). `Environment.Exit` hangs there instead. Not reproducible on a desktop machine.
